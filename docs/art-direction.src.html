@@ -1,0 +1,355 @@
+<title>Lot Selector Art Direction</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: single reading column, wide specimens break out to a 2-up grid; drawn from the survey-plan world (hairlines, mono annotations). */
+:root {
+  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  --bg: #F5F4F0; --surface: #FFFFFF; --ink: #1B2220; --muted: #5B6560; --line: #DCDAD3;
+  --accent: #0E5C5A; --accent-ink: #FFFFFF; --accent-soft: #DDEBE8;
+  --av: #1E9462; --re: #D9890B; --so: #78838D;
+  --s-ground: #C9D3BF; --s-soil1: #8A6B4A; --s-soil2: #A99277; --s-soil3: #6F7378;
+  --s-road: #4A4F52; --s-walk: #B9BBB4; --s-bldg: #FBFBFA; --s-edge: #1B2220; --s-tree: #4F7A52;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #101614; --surface: #172019; --ink: #E8EEEA; --muted: #98A39D; --line: #28332E;
+  --accent: #4FB3AE; --accent-ink: #0A1412; --accent-soft: #1C3532;
+  --av: #37B77F; --re: #E8A22A; --so: #8E99A3;
+  --s-ground: #3C4A3A; --s-soil1: #5B4630; --s-soil2: #6E5F4E; --s-soil3: #46494D;
+  --s-road: #2A2E30; --s-walk: #5B5E59; --s-bldg: #E9EBEA; --s-edge: #0A0F0D; --s-tree: #2F5233;
+  color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #101614; --surface: #172019; --ink: #E8EEEA; --muted: #98A39D; --line: #28332E;
+  --accent: #4FB3AE; --accent-ink: #0A1412; --accent-soft: #1C3532;
+  --av: #37B77F; --re: #E8A22A; --so: #8E99A3;
+  --s-ground: #3C4A3A; --s-soil1: #5B4630; --s-soil2: #6E5F4E; --s-soil3: #46494D;
+  --s-road: #2A2E30; --s-walk: #5B5E59; --s-bldg: #E9EBEA; --s-edge: #0A0F0D; --s-tree: #2F5233;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; line-height: 1.55; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); padding-block: 40px 72px; font-feature-settings: "ss01"; }
+.wrap { max-width: 1040px; margin: 0 auto; display: flex; flex-direction: column; gap: 64px; }
+h1, h2, h3 { font-weight: 600; letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(30px, 5vw, 44px); line-height: 1.08; max-width: 18ch; }
+h2 { font-size: 22px; } h3 { font-size: 15px; letter-spacing: -.005em; }
+p { margin: 0; max-width: 64ch; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 12px; letter-spacing: .01em; }
+.label { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.head { display: flex; flex-direction: column; gap: 14px; }
+.head .lede { font-size: 17px; color: var(--muted); max-width: 58ch; }
+.sec { display: flex; flex-direction: column; gap: 20px; border-top: 1px solid var(--line); padding-top: 20px; }
+.sec > .intro { display: flex; flex-direction: column; gap: 6px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 20px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 16px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; min-width: 0; }
+table { width: 100%; border-collapse: collapse; }
+.tw { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+th, td { text-align: left; padding: 9px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+td:first-child { width: 36%; color: var(--muted); }
+.tag { font-family: var(--mono); font-size: 11px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 4px; color: var(--muted); white-space: nowrap; }
+.tag.warn { color: var(--re); border-color: currentColor; }
+.tag.ok { color: var(--av); border-color: currentColor; }
+
+/* type specimen */
+.spec { display: grid; grid-template-columns: 64px 1fr; gap: 6px 16px; align-items: baseline; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.spec:last-child { border-bottom: 0; }
+.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
+
+/* color */
+.sw { display: flex; flex-direction: column; gap: 8px; }
+.chip { height: 64px; border-radius: 4px; border: 1px solid var(--line); }
+.ratio { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+/* status */
+.legend { display: flex; flex-wrap: wrap; gap: 20px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend svg { width: 28px; height: 20px; flex: none; }
+
+/* lot drawer mock */
+.drawer { display: flex; flex-direction: column; gap: 14px; }
+.drawer .num-big { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--line); border-radius: 4px; }
+.facts div { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.facts div:nth-child(odd) { border-right: 1px solid var(--line); }
+.facts div:nth-last-child(-n+2) { border-bottom: 0; }
+.facts b { display: block; font-size: 16px; font-weight: 600; }
+.btn { font: inherit; font-weight: 500; border-radius: 4px; padding: 10px 16px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--accent); }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.est { background: var(--accent-soft); border-radius: 4px; padding: 10px 12px; font-size: 13px; }
+
+/* wordmark */
+.wordmark { display: flex; align-items: center; gap: 12px; }
+.wordmark svg { width: 34px; height: 34px; flex: none; color: var(--accent); }
+.wordmark b { font-size: 22px; font-weight: 600; letter-spacing: -.03em; line-height: 1; display: block; }
+.wordmark i { font-style: normal; font-family: var(--mono); font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+
+figure { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+figure img { width: 100%; border-radius: 4px; border: 1px solid var(--line); display: block; }
+.slot { aspect-ratio: 16/10; border: 1px dashed var(--line); border-radius: 4px; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); font-size: 13px; }
+ul.plain { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+svg text { font-family: var(--mono); }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="wrap">
+
+<header class="head">
+  <span class="label">Lot Selector · Phase 0 · for your approval</span>
+  <h1>Art direction for the rebuild</h1>
+  <p class="lede">A calm, survey-plan look: warm paper neutrals, one deep teal, hairlines and mono annotations. The 3D scene stays quiet so lots are the only color. Nothing here is built into the app yet.</p>
+  <div class="wordmark" aria-label="Wordmark sample">
+    <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+      <path d="M3 22 L14 5 L31 9 L28 29 L9 31 Z"/><path d="M14 5 L17 19 L28 29" /><path d="M3 22 L17 19" /><path d="M17 19 L9 31" />
+    </svg>
+    <div><b>Sunrise Hills</b><i>Demo project</i></div>
+  </div>
+</header>
+
+<section class="sec" id="decisions">
+  <div class="intro"><h2>Decisions I am proceeding with</h2><p class="muted">These are the defaults from the spec. Tell me which to change.</p></div>
+  <div class="tw"><table>
+    <tr><td>Site</td><td>Fictional subdivision on a real-looking terrain. No real property supplied.</td></tr>
+    <tr><td>Context location</td><td>Needs a place from you. Until then: a generic coastal-plain location with authored context.</td></tr>
+    <tr><td>Look</td><td>Deep teal on warm neutrals. Light public site, dark theme designed separately.</td></tr>
+    <tr><td>Brand</td><td>"Sunrise Hills", labelled Demo, with the wordmark above.</td></tr>
+    <tr><td>Buyer flow</td><td>Reserve or inquire with e-mail confirmation. No online payment, no document upload.</td></tr>
+    <tr><td>Scale, roles</td><td>One developer, up to 5 projects, 400 lots each. Buyers, sales staff, one admin.</td></tr>
+    <tr><td>House models</td><td>I model three real houses. None supplied.</td></tr>
+    <tr><td>Hosting</td><td>XAMPP now. Docker and VPS runbook later.</td></tr>
+    <tr><td>Language, currency</td><td>English, peso, sqm. DBMS class material is kept and extended with an exercise sheet.</td></tr>
+    <tr><td>One change to the spec</td><td>Typeface is Geist with Geist Mono, not Inter. Inter is the face every generated page uses.</td></tr>
+  </table></div>
+</section>
+
+<section class="sec" id="site-data">
+  <div class="intro"><h2>Site data check</h2><p class="muted">I tested the sources the terrain and context layers depend on, from this computer.</p></div>
+  <div class="tw"><table>
+    <tr><td>Elevation tiles (Terrarium)</td><td><span class="tag ok">reachable</span> A test tile downloaded. Real terrain for any coordinate is possible.</td></tr>
+    <tr><td>OpenStreetMap buildings and roads (Overpass)</td><td><span class="tag warn">failed</span> The TLS handshake to the main server was refused from this PC, and a mirror returned an error. Options: you send a GeoJSON export of the area, I retry from another network, or I author the context from a plan you give me.</td></tr>
+    <tr><td>Satellite imagery</td><td><span class="tag warn">not tested</span> Most providers need a key or have usage terms. I will not download any without asking.</td></tr>
+  </table></div>
+</section>
+
+<section class="sec" id="reference">
+  <div class="intro"><h2>References</h2><p class="muted">One reference is yours. I will not guess at the other two; pick sites you like and I will study them.</p></div>
+  <div class="grid2">
+    <figure>
+      <img alt="City scene editor showing a square terrain slab with white buildings, roads and a layer tree" src="__REF_IMG__">
+      <figcaption class="mono">Your reference: city slab editor</figcaption>
+    </figure>
+    <div class="panel" style="display:flex;flex-direction:column;gap:14px">
+      <h3>What I take from it</h3>
+      <ul class="plain">
+        <li>The cut-away slab with visible ground layers and a crisp edge.</li>
+        <li>White massing buildings with a dark outline, so context never competes with the lots.</li>
+        <li>Layers as a first-class idea: buildings, roads, water, green, ground, with toggles.</li>
+      </ul>
+      <h3>What I leave</h3>
+      <ul class="plain">
+        <li>The dark editor chrome and gizmos. Buyers get a light, quiet interface. The admin can be editor-like.</li>
+        <li>Photographic ground. Ours is a clean material, with satellite as an option.</li>
+      </ul>
+    </div>
+    <div class="slot">Reference 2: send a link or screenshot of a property or developer site you like.</div>
+    <div class="slot">Reference 3: send one more, ideally one you dislike, so I know what to avoid.</div>
+  </div>
+</section>
+
+<section class="sec" id="scene">
+  <div class="intro"><h2>Scene study</h2><p class="muted">A flat drawing of the target look, built from the palette below. Context is white, roads and ground are muted, lots carry the only color. The real scene adds terrain relief, soft shadows and outlines.</p></div>
+  <div class="panel" style="padding:8px">
+    <svg id="scene-svg" viewBox="0 0 760 490" width="100%" role="img" aria-label="Isometric study of the terrain slab with lots, roads and white context buildings"></svg>
+  </div>
+  <div class="legend" aria-label="Lot status legend">
+    <span><svg viewBox="0 0 28 20"><rect x="1" y="1" width="26" height="18" rx="2" fill="var(--av)"/></svg>Available</span>
+    <span><svg viewBox="0 0 28 20"><defs><pattern id="lg-h" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--re)"/><rect width="2" height="6" fill="#0003"/></pattern></defs><rect x="1" y="1" width="26" height="18" rx="2" fill="url(#lg-h)"/></svg>Reserved, diagonal hatch</span>
+    <span><svg viewBox="0 0 28 20"><defs><pattern id="lg-d" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="var(--so)"/><circle cx="3" cy="3" r="1.1" fill="#0004"/></pattern></defs><rect x="1" y="1" width="26" height="18" rx="2" fill="url(#lg-d)"/></svg>Sold, dotted</span>
+  </div>
+</section>
+
+<section class="sec" id="color">
+  <div class="intro"><h2>Color</h2><p class="muted">Contrast is computed from the live tokens on this page and updates with the theme. Status colors are never the only signal: each also has a pattern and a label.</p></div>
+  <div class="grid3" id="swatches"></div>
+</section>
+
+<section class="sec" id="type">
+  <div class="intro"><h2>Type</h2><p class="muted">Geist for interface and headings, Geist Mono for dimensions, lot numbers and coordinates, the way a survey plan annotates. Prices and areas use tabular figures so columns line up.</p></div>
+  <div class="panel">
+    <div class="spec"><span class="mono">40 / 600</span><span style="font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1.1">Lot B-07</span></div>
+    <div class="spec"><span class="mono">28 / 600</span><span class="num" style="font-size:28px;font-weight:600;letter-spacing:-.02em">₱8,140,000</span></div>
+    <div class="spec"><span class="mono">20 / 600</span><span style="font-size:20px;font-weight:600;letter-spacing:-.01em">Corner lot, faces east</span></div>
+    <div class="spec"><span class="mono">16 / 400</span><span style="font-size:16px">431 sqm, 18.4 by 23.4 m. Four house models fit inside the setbacks.</span></div>
+    <div class="spec"><span class="mono">14 / 400</span><span>Reservations are held for 7 days while our team confirms with you.</span></div>
+    <div class="spec"><span class="mono">12 mono</span><span class="mono">FRONTAGE 18.4 m · DEPTH 23.4 m · FACING 92°</span></div>
+  </div>
+</section>
+
+<section class="sec" id="components">
+  <div class="intro"><h2>Lot drawer and lot states</h2><p class="muted">Flat panel, one hairline border, no shadow. The estimate is computed live from the lot price and is labelled as an estimate.</p></div>
+  <div class="grid2">
+    <div class="panel drawer">
+      <div><span class="label">Block B</span><div class="num-big">Lot B-07</div></div>
+      <div class="row"><span class="tag ok">Available</span><span class="tag">Corner</span></div>
+      <div class="facts num">
+        <div><span class="label">Area</span><b>431 sqm</b></div>
+        <div><span class="label">Frontage x depth</span><b>18.4 × 23.4 m</b></div>
+        <div><span class="label">Price</span><b id="d-price"></b></div>
+        <div><span class="label">Per sqm</span><b id="d-psm"></b></div>
+      </div>
+      <div class="est num" id="d-est"></div>
+      <div class="row"><button class="btn" type="button">Reserve this lot</button><button class="btn ghost" type="button">Ask a question</button></div>
+    </div>
+    <div class="panel" style="display:flex;flex-direction:column;gap:12px">
+      <h3>Lot states in the scene</h3>
+      <svg id="states-svg" viewBox="0 0 440 210" width="100%" role="img" aria-label="Lot states: default, hover, selected with dimension lines, filtered out, sold"></svg>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="rules">
+  <div class="intro"><h2>Rules I will hold myself to</h2></div>
+  <div class="grid3">
+    <div class="panel"><h3>One accent</h3><p class="muted">Teal is for actions and focus. Status colors are semantic and kept separate.</p></div>
+    <div class="panel"><h3>Hairlines, not shadows</h3><p class="muted">Panels are flat with 1 px borders. Blur appears only on overlays above the 3D canvas.</p></div>
+    <div class="panel"><h3>Authored, not scattered</h3><p class="muted">Roads, trees and buildings come from data or drawn zones. No random placement.</p></div>
+    <div class="panel"><h3>Motion has a job</h3><p class="muted">Camera focus and state changes only. Everything respects reduced motion.</p></div>
+    <div class="panel"><h3>Honest labels</h3><p class="muted">Demo data says Demo. Estimates say estimate. Untested things are listed.</p></div>
+    <div class="panel"><h3>Every state exists</h3><p class="muted">Loading, empty, error, offline and no-WebGL get designed screens.</p></div>
+  </div>
+</section>
+
+<section class="sec" id="next">
+  <div class="intro"><h2>What I need to continue</h2></div>
+  <ul class="plain">
+    <li>Approve or change the art direction above (palette, type, wordmark, scene study).</li>
+    <li>A location for the context layer, or a GeoJSON export, or "author it for me".</li>
+    <li>Two more references.</li>
+  </ul>
+  <p class="muted">Then Phase 1 builds the terrain slab, roads, context layer, lighting and layer toggles, and I stop for your screenshot review.</p>
+</section>
+
+</div>
+
+<script>
+(function () {
+  var css = function (n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); };
+  var lum = function (hex) {
+    var h = hex.replace('#', ''); if (h.length === 3) h = h.split('').map(function (c) { return c + c; }).join('');
+    var c = [0, 2, 4].map(function (i) { var v = parseInt(h.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  };
+  var ratio = function (a, b) { var x = lum(a), y = lum(b), hi = Math.max(x, y), lo = Math.min(x, y); return (hi + 0.05) / (lo + 0.05); };
+  var peso = function (n) { return '₱' + Math.round(n).toLocaleString('en-US'); };
+
+  // monthly payment estimate, standard amortization
+  var price = 8140000, down = 0.2, years = 10, rate = 0.07;
+  var loan = price * (1 - down), r = rate / 12, n = years * 12;
+  var pay = loan * r / (1 - Math.pow(1 + r, -n));
+  document.getElementById('d-price').textContent = peso(price);
+  document.getElementById('d-psm').textContent = peso(price / 431);
+  document.getElementById('d-est').innerHTML = 'Estimate: <b>' + peso(pay) + '</b> a month at 20% down, ' + years + ' years, 7% a year. Not an offer.';
+
+  function swatches() {
+    var bg = css('--bg'), surf = css('--surface');
+    var items = [
+      ['Paper', '--bg', null, 'Page ground'],
+      ['Surface', '--surface', null, 'Panels'],
+      ['Ink', '--ink', bg, 'Text on paper'],
+      ['Muted', '--muted', bg, 'Secondary text'],
+      ['Line', '--line', null, 'Hairlines'],
+      ['Teal', '--accent', bg, 'Actions, focus'],
+      ['Available', '--av', bg, 'Lot status'],
+      ['Reserved', '--re', bg, 'Lot status'],
+      ['Sold', '--so', bg, 'Lot status']
+    ];
+    document.getElementById('swatches').innerHTML = items.map(function (it) {
+      var v = css(it[1]);
+      var rt = it[2] ? ratio(v, it[2]) : null;
+      var note = rt ? rt.toFixed(1) + ' : 1 on paper' + (rt >= 4.5 ? ' · AA text' : rt >= 3 ? ' · AA large, graphics' : ' · decorative only') : '';
+      return '<div class="sw"><div class="chip" style="background:' + v + '"></div><div><b>' + it[0] + '</b> <span class="mono muted">' + v.toUpperCase() + '</span></div><div class="ratio">' + it[3] + (note ? '<br>' + note : '') + '</div></div>';
+    }).join('');
+  }
+
+  // ---------- isometric slab study ----------
+  var K = 17, ox = 380, oy = 70, C = Math.cos(Math.PI / 6), S = 0.5;
+  function P(x, y, z) { return [ox + (x - z) * C * K, oy + (x + z) * S * K - y * K]; }
+  function pts(a) { return a.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' '); }
+  var out = [];
+  var N = 20;
+  function poly(arr, fill, stroke, sw) { out.push('<polygon points="' + pts(arr) + '" fill="' + fill + '" stroke="' + (stroke || 'none') + '" stroke-width="' + (sw || 1) + '" stroke-linejoin="round"/>'); }
+  // slab side walls (visible faces: +x and +z), three ground layers
+  var layers = [[0, 0.9, '--s-soil1'], [0.9, 2.3, '--s-soil2'], [2.3, 3.4, '--s-soil3']];
+  layers.forEach(function (L) {
+    poly([P(N, -L[0], 0), P(N, -L[0], N), P(N, -L[1], N), P(N, -L[1], 0)], 'var(' + L[2] + ')', 'var(--s-edge)', 0.8);
+    poly([P(0, -L[0], N), P(N, -L[0], N), P(N, -L[1], N), P(0, -L[1], N)], 'var(' + L[2] + ')', 'var(--s-edge)', 0.8);
+  });
+  poly([P(0, 0, 0), P(N, 0, 0), P(N, 0, N), P(0, 0, N)], 'var(--s-ground)', 'var(--s-edge)', 1.2);
+  // roads
+  function flat(x0, z0, x1, z1, y, fill) { poly([P(x0, y, z0), P(x1, y, z0), P(x1, y, z1), P(x0, y, z1)], fill); }
+  flat(1.5, 1.5, 18.5, 18.5, 0.02, 'var(--s-road)');
+  flat(2.1, 2.1, 17.9, 8.9, 0.04, 'var(--s-walk)');
+  flat(2.1, 11.1, 17.9, 17.9, 0.04, 'var(--s-walk)');
+  for (var dx = 2.5; dx < 17.5; dx += 2) { flat(dx, 9.95, dx + 1, 10.05, 0.05, 'var(--s-bldg)'); }
+  // lots: statuses by position
+  var st = ['av','av','re','so','av','av','so','av','re','av','re','av','av','so','av','av','av','so','re','av'];
+  var lw = 3.1, ld = 3.2, x0 = 2.25, i = 0;
+  var rows = [[2.35, 5.55], [5.7, 8.9 - 0.15 + 0.15], [11.25, 14.45], [14.6, 17.8]];
+  var sel = 7;
+  var items = [];
+  rows.forEach(function (rw, ri) {
+    for (var c = 0; c < 5; c++, i++) items.push({ x0: x0 + c * 3.1 + 0.07, x1: x0 + (c + 1) * 3.1 - 0.07, z0: rw[0], z1: rw[1] - 0.08, st: st[i], k: i });
+  });
+  var fills = { av: 'var(--av)', re: 'url(#p-re)', so: 'url(#p-so)' };
+  var defs = '<defs><pattern id="p-re" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--re)"/><rect width="2" height="6" fill="#0003"/></pattern><pattern id="p-so" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="6" height="6" fill="var(--so)"/><circle cx="3" cy="3" r="1.1" fill="#0004"/></pattern></defs>';
+  // context buildings
+  var bl = [[0.25, 1.1, 0.25, 1.2, 1.6], [0.25, 1.1, 2.0, 3.6, 2.4], [0.25, 1.15, 4.4, 5.8, 1.4], [0.25, 1.1, 6.6, 8.2, 3.2], [0.25, 1.1, 11.0, 12.8, 2.0], [0.25, 1.1, 13.6, 15.4, 2.8], [0.25, 1.1, 16.4, 18.6, 1.8], [18.9, 19.75, 0.5, 2.2, 2.6], [18.9, 19.75, 3.0, 4.6, 1.8], [18.9, 19.75, 5.6, 7.6, 3.6], [18.9, 19.75, 11.0, 13.0, 2.2], [18.9, 19.75, 14.2, 16.0, 2.9], [18.9, 19.75, 17.0, 19.0, 1.6]];
+  var trees = [[1.0, 9.4], [1.0, 10.6], [19.2, 9.2], [19.3, 10.4], [4, 19.3], [8, 19.3], [13, 19.4], [17, 19.2], [5, 0.7], [9.5, 0.7], [14, 0.8]];
+  var draw = [];
+  items.forEach(function (it) { draw.push({ d: (it.x0 + it.x1 + it.z0 + it.z1) / 2, f: function () {
+    var lift = it.k === sel ? 0.5 : 0, y = 0.06 + lift;
+    var a = [P(it.x0, y, it.z0), P(it.x1, y, it.z0), P(it.x1, y, it.z1), P(it.x0, y, it.z1)];
+    if (lift) { poly([P(it.x1, 0.06, it.z0), P(it.x1, 0.06, it.z1), P(it.x1, y, it.z1), P(it.x1, y, it.z0)], 'var(--accent)'); poly([P(it.x0, 0.06, it.z1), P(it.x1, 0.06, it.z1), P(it.x1, y, it.z1), P(it.x0, y, it.z1)], 'var(--accent)'); }
+    poly(a, fills[it.st], lift ? 'var(--accent)' : 'var(--s-edge)', lift ? 2.4 : 0.5);
+  } }); });
+  bl.forEach(function (b) { draw.push({ d: (b[0] + b[1] + b[2] + b[3]) / 2, f: function () {
+    var h = b[4], xa = b[0], xb = b[1], za = b[2], zb = b[3];
+    poly([P(xb, 0, za), P(xb, 0, zb), P(xb, h, zb), P(xb, h, za)], 'var(--s-bldg)', 'var(--s-edge)', 1); out[out.length - 1] = out[out.length - 1].replace('fill="var(--s-bldg)"', 'fill="var(--s-bldg)" fill-opacity=".86"');
+    poly([P(xa, 0, zb), P(xb, 0, zb), P(xb, h, zb), P(xa, h, zb)], 'var(--s-bldg)', 'var(--s-edge)', 1); out[out.length - 1] = out[out.length - 1].replace('fill="var(--s-bldg)"', 'fill="var(--s-bldg)" fill-opacity=".72"');
+    poly([P(xa, h, za), P(xb, h, za), P(xb, h, zb), P(xa, h, zb)], 'var(--s-bldg)', 'var(--s-edge)', 1);
+  } }); });
+  trees.forEach(function (t) { draw.push({ d: t[0] + t[1], f: function () {
+    var b = P(t[0], 0, t[1]), a = P(t[0], 1.9, t[1]);
+    out.push('<line x1="' + b[0] + '" y1="' + b[1] + '" x2="' + a[0] + '" y2="' + (a[1] + 6) + '" stroke="var(--s-soil1)" stroke-width="2"/><ellipse cx="' + a[0] + '" cy="' + a[1] + '" rx="8" ry="10" fill="var(--s-tree)" stroke="var(--s-edge)" stroke-width=".6"/>');
+  } }); });
+  draw.sort(function (a, b) { return a.d - b.d; }).forEach(function (o) { o.f(); });
+  // label for selected lot
+  var sl = items[sel], lp = P((sl.x0 + sl.x1) / 2, 0.56 + 2.4, (sl.z0 + sl.z1) / 2 );
+  out.push('<g><rect x="' + (lp[0] - 38) + '" y="' + (lp[1] - 12) + '" width="76" height="22" rx="3" fill="var(--ink)"/><text x="' + lp[0] + '" y="' + (lp[1] + 3) + '" text-anchor="middle" font-size="11" fill="var(--bg)">LOT B-07</text></g>');
+  document.getElementById('scene-svg').innerHTML = defs + out.join('');
+
+  // ---------- lot state tiles ----------
+  function tile(x, y, w, h, fill, extra) { return '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + fill + '" ' + (extra || '') + '/>'; }
+  var s = defs;
+  function lbl(x, t) { return '<text x="' + x + '" y="196" font-size="10" fill="var(--muted)" text-anchor="middle">' + t + '</text>'; }
+  s += tile(14, 40, 70, 90, 'var(--av)', 'stroke="var(--s-edge)" stroke-width=".6"') + lbl(49, 'DEFAULT');
+  s += tile(94, 34, 70, 90, 'var(--av)', 'stroke="var(--ink)" stroke-width="1.6"') + '<rect x="94" y="124" width="70" height="6" fill="#0002"/>' + lbl(129, 'HOVER');
+  s += tile(174, 26, 70, 90, 'var(--av)', 'stroke="var(--accent)" stroke-width="3"') + '<rect x="174" y="116" width="70" height="8" fill="var(--accent)"/>';
+  s += '<g stroke="var(--ink)" stroke-width="1"><line x1="174" y1="146" x2="244" y2="146"/><line x1="174" y1="141" x2="174" y2="151"/><line x1="244" y1="141" x2="244" y2="151"/><line x1="256" y1="26" x2="256" y2="116"/><line x1="251" y1="26" x2="261" y2="26"/><line x1="251" y1="116" x2="261" y2="116"/></g>';
+  s += '<text x="209" y="163" font-size="10" fill="var(--ink)" text-anchor="middle">18.4 m</text><text x="268" y="74" font-size="10" fill="var(--ink)">23.4 m</text>' + lbl(209, 'SELECTED');
+  s += tile(298, 40, 60, 90, 'var(--av)', 'opacity=".18" stroke="var(--s-edge)" stroke-width=".4"') + lbl(328, 'FILTERED OUT');
+  s += tile(368, 40, 60, 90, 'url(#p-so)', 'stroke="var(--s-edge)" stroke-width=".6"') + lbl(398, 'SOLD');
+  document.getElementById('states-svg').innerHTML = s;
+
+  swatches();
+  var mq = window.matchMedia('(prefers-color-scheme: dark)');
+  if (mq.addEventListener) mq.addEventListener('change', swatches);
+  new MutationObserver(swatches).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+})();
+</script>

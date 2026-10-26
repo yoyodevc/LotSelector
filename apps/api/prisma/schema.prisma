@@ -1,0 +1,158 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum LotStatus {
+  available
+  reserved
+  sold
+}
+
+enum InquiryType {
+  inquiry
+  reservation
+}
+
+enum InquiryStatus {
+  new
+  approved
+  rejected
+  handled
+}
+
+enum Role {
+  admin
+  staff
+}
+
+model Project {
+  id           Int      @id @default(autoincrement())
+  name         String
+  description  String?  @db.Text
+  siteModelUrl String?  @map("site_model_url")
+  createdAt    DateTime @default(now()) @map("created_at")
+  blocks       Block[]
+  roads        Road[]
+  amenities    Amenity[]
+
+  @@map("projects")
+}
+
+model Block {
+  id        Int     @id @default(autoincrement())
+  projectId Int     @map("project_id")
+  name      String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  lots      Lot[]
+
+  @@map("blocks")
+}
+
+model Lot {
+  id         Int            @id @default(autoincrement())
+  blockId    Int            @map("block_id")
+  lotNumber  String         @map("lot_number")
+  areaSqm    Float          @map("area_sqm")
+  price      Float
+  status     LotStatus      @default(available)
+  // JSON text: [[x,z],[x,z],...] stored as string for MariaDB safety
+  polygon    String         @db.LongText
+  elevation  Float          @default(0)
+  notes      String?        @db.Text
+  updatedAt  DateTime       @updatedAt @map("updated_at")
+  block      Block          @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  models     LotHouseModel[]
+  inquiries  Inquiry[]
+
+  @@map("lots")
+}
+
+model HouseModel {
+  id           Int             @id @default(autoincrement())
+  name         String
+  description  String?         @db.Text
+  floorAreaSqm Float           @map("floor_area_sqm")
+  bedrooms     Int
+  bathrooms    Int
+  glbUrl       String?         @map("glb_url")
+  thumbnailUrl String?         @map("thumbnail_url")
+  lots         LotHouseModel[]
+
+  @@map("house_models")
+}
+
+model LotHouseModel {
+  lotId        Int        @map("lot_id")
+  houseModelId Int        @map("house_model_id")
+  lot          Lot        @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  houseModel   HouseModel @relation(fields: [houseModelId], references: [id], onDelete: Cascade)
+
+  @@id([lotId, houseModelId])
+  @@map("lot_house_models")
+}
+
+model User {
+  id           Int    @id @default(autoincrement())
+  email        String @unique
+  passwordHash String @map("password_hash")
+  role         Role   @default(admin)
+
+  @@map("users")
+}
+
+model Inquiry {
+  id        Int           @id @default(autoincrement())
+  lotId     Int           @map("lot_id")
+  type      InquiryType   @default(inquiry)
+  name      String
+  email     String
+  phone     String?
+  message   String?       @db.Text
+  status    InquiryStatus @default(new)
+  createdAt DateTime      @default(now()) @map("created_at")
+  lot       Lot           @relation(fields: [lotId], references: [id], onDelete: Cascade)
+
+  @@map("inquiries")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userEmail String   @map("user_email")
+  action    String
+  entity    String
+  entityId  Int?     @map("entity_id")
+  detail    String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+model Road {
+  id         Int     @id @default(autoincrement())
+  projectId  Int     @map("project_id")
+  name       String
+  widthM     Float   @default(8) @map("width_m")
+  // JSON text: centreline [[x,z],...] in meters, smoothed when drawn
+  points     String  @db.LongText
+  // radius of a turning circle at the last point (cul-de-sac), if any
+  endRadiusM Float?  @map("end_radius_m")
+  project    Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("roads")
+}
+
+model Amenity {
+  id        Int     @id @default(autoincrement())
+  projectId Int     @map("project_id")
+  type      String  @default("park")
+  name      String
+  polygon   String  @db.LongText
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("amenities")
+}
