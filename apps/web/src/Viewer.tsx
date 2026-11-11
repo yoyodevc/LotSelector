@@ -9,7 +9,8 @@ import { FindPanel } from "./components/FindPanel";
 import { ViewControls } from "./components/ViewControls";
 import { LotList } from "./components/LotList";
 import { ModelPreviewModal } from "./components/ModelPreviewModal";
-import { useProgress } from "@react-three/drei";
+
+const HINT_KEY = "lotselector-hint-seen";
 
 function hasWebGL() {
   try {
@@ -74,39 +75,6 @@ export function Viewer() {
     });
   }, [selId, project]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Some browsers do not report the new canvas size after first layout or when the device is rotated.
-  // A stale size makes the 3D hit-test land in the wrong place, so lots stop responding to taps.
-  // Nudge a resize now and after every orientation or viewport change.
-  useEffect(() => {
-    if (!project) return;
-    const nudge = () => {
-      for (const ms of [0, 150, 500]) setTimeout(() => window.dispatchEvent(new Event("resize")), ms);
-    };
-    nudge();
-    // re-announce every real window resize a moment later, once the browser has finished laying out
-    let own = false;
-    const echo = () => {
-      if (own) return;
-      setTimeout(() => {
-        own = true;
-        window.dispatchEvent(new Event("resize"));
-        own = false;
-      }, 120);
-    };
-    window.addEventListener("resize", echo);
-    window.addEventListener("orientationchange", nudge);
-    window.visualViewport?.addEventListener("resize", nudge);
-    const wrap = document.querySelector(".canvas-wrap");
-    const ro = wrap ? new ResizeObserver(() => window.dispatchEvent(new Event("resize"))) : null;
-    if (wrap) ro!.observe(wrap);
-    return () => {
-      window.removeEventListener("resize", echo);
-      window.removeEventListener("orientationchange", nudge);
-      window.visualViewport?.removeEventListener("resize", nudge);
-      ro?.disconnect();
-    };
-  }, [project]);
-
   const selected = lots.find((l) => l.id === selId);
 
   useEffect(() => {
@@ -114,13 +82,25 @@ export function Viewer() {
     document.title = selected ? `Lot ${selected.lotNumber} · ${project.name}` : `${project.name} · Lot Selector`;
   }, [project, selected]);
 
-  const { active: loadingAssets, progress } = useProgress();
-  const [sceneReady, setSceneReady] = useState(false);
-  useEffect(() => {
-    if (!project || loadingAssets) return;
-    const t = setTimeout(() => setSceneReady(true), 400);
-    return () => clearTimeout(t);
-  }, [project, loadingAssets]);
+  // loading screen: real progress from the house model downloads, then the first drawn frame
+  const sceneReady = useStore((s) => s.sceneReady);
+  const modelLoads = useStore((s) => s.modelLoads);
+  const notice = useStore((s) => s.notice);
+  const focusId = useStore((s) => s.focusId);
+  const modalOpen = useStore((s) => s.modalModelId != null);
+  const loads = Object.values(modelLoads);
+  const bytes = loads.reduce((t, l) => t + (l.done ? 1 : l.total ? l.loaded / l.total : 0), 0);
+  const progress = sceneReady ? 100 : Math.round(20 + (loads.length ? (bytes / loads.length) * 65 : 0) + (loads.length && loads.every((l) => l.done) ? 10 : 0));
+  const loadingText = !loads.length ? "Laying out the site plan" : loads.every((l) => l.done) ? "Drawing the site" : `Loading house models, ${loads.filter((l) => l.done).length} of ${loads.length}`;
+
+  // one-time hint, gone for good after the first touch of the map
+  const [hint, setHint] = useState(() => { try { return !localStorage.getItem(HINT_KEY); } catch { return false; } });
+  const dismissHint = () => {
+    if (!hint) return;
+    setHint(false);
+    try { localStorage.setItem(HINT_KEY, "1"); } catch { /* private mode: the hint simply shows again next visit */ }
+  };
+  useEffect(() => { if (selId != null) dismissHint(); }, [selId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (error)
     return (
@@ -144,7 +124,15 @@ export function Viewer() {
   return (
     <div className="app">
       {webgl && (
-        <div className="canvas-wrap" aria-hidden={mode === "list"}>
+        <div
+          className="canvas-wrap"
+          aria-hidden={mode === "list"}
+          tabIndex={mode === "list" ? -1 : 0}
+          role="application"
+          aria-label="3D site plan. Arrow keys turn the view, Shift and arrow keys move it, plus and minus zoom, Tab moves between lots, Enter selects a lot."
+          onPointerDown={dismissHint}
+          onKeyDown={dismissHint}
+        >
           <SiteScene project={project} models={models} />
         </div>
       )}
@@ -170,27 +158,38 @@ export function Viewer() {
 
       <FindPanel lots={lots} />
       {mode === "list" && <LotList blocks={project.blocks} />}
-      {!webgl && <p className="muted" style={{ position: "absolute", bottom: 12, left: 16 }}>3D view is not supported on this device, so lots are shown as a list.</p>}
+      {notice && <p className="overlay notice" role="status">{notice}</p>}
+      {!webgl && <p className="muted" style={{ position: "absolute", bottom: 12, left: 16, zIndex: 4 }}>3D view is not supported on this device, so lots are shown as a list.</p>}
       <LotDrawer />
       {webgl && (
         <div className={`loading ${sceneReady ? "done" : ""}`} aria-hidden={sceneReady}>
           <Wordmark name={project.name} />
-          <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.max(8, loadingAssets ? progress : 100)}%` }} /></div>
-          <p className="muted">Building the 3D site, terrain and houses</p>
+          <div className="bar-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><div className="bar-fill" style={{ width: `${progress}%` }} /></div>
+          <p className="muted">{loadingText}</p>
         </div>
       )}
       {mode === "map" && webgl && (
         <>
           <ViewControls />
-          {selId == null && <div className="overlay compass" title="North is up in Plan view" aria-hidden="true">
-            <svg viewBox="0 0 28 28"><path d="M14 3 L18 15 L14 13 L10 15 Z" fill="var(--ink)" /><path d="M14 25 L10 15 L14 13 L18 15 Z" fill="var(--line-strong)" /></svg>
-          </div>}
+          <div className="overlay legend" role="group" aria-label="Lot status">
+            {(["available", "reserved", "sold"] as const).map((st) => (
+              <span key={st}><span className={`swatch ${st}`} aria-hidden="true" />{st}</span>
+            ))}
+          </div>
+          <button className="overlay compass" title="North. Click for the plan view with north up." aria-label="Plan view, north up" onClick={() => useStore.getState().requestView("top")}>
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3 L18 15 L14 13 L10 15 Z" fill="var(--accent)" /><path d="M14 25 L10 15 L14 13 L18 15 Z" fill="var(--line-strong)" /></svg>
+          </button>
+          {hint && sceneReady && selId == null && !modalOpen && <p className="overlay hint" role="status">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a lot to see details</p>}
         </>
       )}
       <div className="sr-only" aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>
-        {selected ? `Lot ${selected.lotNumber} selected, ${selected.status}` : ""}
+        {(() => {
+          const f = focusId != null && focusId !== selId ? lots.find((l) => l.id === focusId) : null;
+          if (f) return `Lot ${f.lotNumber}, ${f.status}, ${f.areaSqm} square meters. Press Enter to select.`;
+          return selected ? `Lot ${selected.lotNumber} selected, ${selected.status}` : "";
+        })()}
       </div>
-      <ModelPreviewModal />
+      <ModelPreviewModal webgl={webgl} />
     </div>
   );
 }

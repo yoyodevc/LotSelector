@@ -1,0 +1,70 @@
+{
+  "label": "after-high",
+  "date": "2026-11-11T08:01:07.327Z",
+  "rows": [
+    {
+      "profile": "desktop",
+      "data": "28 lots",
+      "interactiveMs": 12180,
+      "firstFrameMs": 557,
+      "fps": 1.6,
+      "drawCalls": 68,
+      "triangles": 163880,
+      "textures": 22,
+      "geometries": 51,
+      "programs": 40,
+      "jsKb": 1560,
+      "jsGzipKb": 519,
+      "assetsKb": 182,
+      "errors": 0
+    },
+    {
+      "profile": "desktop",
+      "data": "250 lots",
+      "interactiveMs": 12917,
+      "firstFrameMs": 1368,
+      "fps": 1.4,
+      "drawCalls": 63,
+      "triangles": 526520,
+      "textures": 22,
+      "geometries": 45,
+      "programs": 41,
+      "jsKb": 1560,
+      "jsGzipKb": 519,
+      "assetsKb": 352,
+      "errors": 0
+    },
+    {
+      "profile": "phone",
+      "data": "28 lots",
+      "interactiveMs": 14527,
+      "firstFrameMs": 2732,
+      "fps": 1.3,
+      "drawCalls": 68,
+      "triangles": 163856,
+      "textures": 22,
+      "geometries": 50,
+      "programs": 41,
+      "jsKb": 1560,
+      "jsGzipKb": 519,
+      "assetsKb": 182,
+      "errors": 0
+    },
+    {
+      "profile": "phone",
+      "data": "250 lots",
+      "interactiveMs": 16331,
+      "firstFrameMs": 2272,
+      "fps": 1.3,
+      "drawCalls": 63,
+      "triangles": 526520,
+      "textures": 22,
+      "geometries": 46,
+      "programs": 42,
+      "jsKb": 1560,
+      "jsGzipKb": 519,
+      "assetsKb": 352,
+      "errors": 0
+    }
+  ]
+}

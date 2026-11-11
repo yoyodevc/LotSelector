@@ -1,23 +1,17 @@
-import { Suspense, useEffect, useState } from "react";
-import { Canvas } from "@react-three/fiber";
-import { Bounds, Center, ContactShadows, OrbitControls, useGLTF } from "@react-three/drei";
+import { useEffect, useRef, useState } from "react";
 import { api, type HouseModel } from "../api";
 import { useStore } from "../store";
 
-function Model({ url }: { url: string }) {
-  const { scene } = useGLTF(url);
-  return (
-    <Bounds fit clip observe margin={1.3}>
-      <Center>
-        <primitive object={scene} />
-      </Center>
-    </Bounds>
-  );
-}
-
-export function ModelPreviewModal() {
+/**
+ * Model viewer. It has no canvas of its own: the map's canvas is raised above this dialog and clipped to the
+ * window below, and the scene swaps the site for the model on a turntable. One WebGL context, not two.
+ */
+export function ModelPreviewModal({ webgl }: { webgl: boolean }) {
   const id = useStore((s) => s.modalModelId);
   const [model, setModel] = useState<HouseModel | null>(null);
+  const load = useStore((s) => (model?.glbUrl ? s.modelLoads[model.glbUrl] : undefined));
+  const win = useRef<HTMLDivElement>(null);
+  const shown = !!(id != null && webgl && model?.glbUrl && load?.done);
 
   useEffect(() => {
     setModel(null);
@@ -25,37 +19,62 @@ export function ModelPreviewModal() {
     api<HouseModel>(`/api/house-models/${id}`).then(setModel).catch(() => {});
   }, [id]);
 
+  // Escape closes the viewer only: it is caught first, so the lot behind stays selected
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && useStore.getState().setModalModel(null);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    if (id == null) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      useStore.getState().setModalModel(null);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [id]);
+
+  // tell the stylesheet where the window is, so the canvas can be clipped to it
+  useEffect(() => {
+    const root = document.documentElement, el = win.current;
+    if (!shown || !el) return;
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      root.style.setProperty("--mv-t", `${r.top}px`);
+      root.style.setProperty("--mv-l", `${r.left}px`);
+      root.style.setProperty("--mv-r", `${Math.max(0, window.innerWidth - r.right)}px`);
+      root.style.setProperty("--mv-b", `${Math.max(0, window.innerHeight - r.bottom)}px`);
+    };
+    place();
+    root.classList.add("showroom");
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      root.classList.remove("showroom");
+      ro.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [shown]);
 
   if (id == null) return null;
   const close = () => useStore.getState().setModalModel(null);
+  const pct = load && load.total ? Math.round((load.loaded / load.total) * 100) : null;
 
   return (
     <div className="modal-backdrop" onClick={close}>
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={model ? `${model.name} in 3D` : "House model"} onClick={(e) => e.stopPropagation()}>
         <button className="close" aria-label="Close" onClick={close}>×</button>
         <h3>{model?.name ?? "Loading…"}</h3>
         {model && <p className="muted">{model.floorAreaSqm} sqm · {model.bedrooms} bd · {model.bathrooms} ba</p>}
-        <div className="modal-canvas">
-          {model?.glbUrl ? (
-            <Canvas camera={{ position: [10, 8, 12], fov: 40 }} dpr={[1, 2]}>
-              <color attach="background" args={["#efeee9"]} />
-              <hemisphereLight args={["#ffffff", "#8a9a80", 1.1]} />
-              <directionalLight position={[8, 12, 6]} intensity={1.6} />
-              <Suspense fallback={null}>
-                <Model url={model.glbUrl} />
-              </Suspense>
-              <ContactShadows position={[0, -0.01, 0]} opacity={0.4} scale={30} blur={2.5} />
-              <OrbitControls makeDefault autoRotate autoRotateSpeed={1.2} />
-            </Canvas>
-          ) : (
-            <p className="muted center">{model ? "No 3D file uploaded for this model." : "Loading…"}</p>
+        <div className="modal-canvas" ref={win}>
+          {!shown && (
+            <p className="muted center">
+              {!model ? "Loading…" : !model.glbUrl ? "No 3D file uploaded for this model." : !webgl ? "3D is not supported on this device." : `Loading the model${pct != null ? ` ${pct}%` : "…"}`}
+            </p>
           )}
         </div>
+        {shown && load?.error && <p className="muted" style={{ marginTop: 8 }}>The 3D file could not be shown ({load.error}), so a plain block stands in for it.</p>}
+        {shown && <p className="muted" style={{ marginTop: 8 }}>Drag to turn, pinch or scroll to zoom.</p>}
       </div>
     </div>
   );

@@ -3,6 +3,8 @@ import { fetchLot, formatPrice, type LotDetail } from "../api";
 import { useStore, lotDims, fmtM } from "../store";
 import { InquiryModal } from "./InquiryModal";
 import { Icon } from "./Icon";
+import { effectiveModel } from "../scene/Houses";
+import { houseIfLoaded, placeOnLot } from "../scene/houses";
 
 function monthly(price: number, downPct: number, years: number, ratePct: number) {
   const loan = price * (1 - downPct / 100), n = years * 12, r = ratePct / 100 / 12;
@@ -12,7 +14,12 @@ function monthly(price: number, downPct: number, years: number, ratePct: number)
 
 export function LotDrawer() {
   const selectedId = useStore((s) => s.selectedId);
-  const previewModelId = useStore((s) => s.previewModelId);
+  const preview = useStore((s) => s.preview);
+  const modelLoads = useStore((s) => s.modelLoads);
+  // phones: the sheet starts as a peek (number, status, price) so the map stays in view, and drags open
+  const [sheet, setSheet] = useState<"peek" | "open">("peek");
+  const aside = useRef<HTMLElement>(null);
+  const drag = useRef<{ y: number; h: number; moved: boolean } | null>(null);
   const [lot, setLot] = useState<LotDetail | null>(null);
   const [error, setError] = useState("");
   const [inquiryOpen, setInquiryOpen] = useState(false);
@@ -25,6 +32,7 @@ export function LotDrawer() {
     setCopied(false);
     setLot(null);
     setError("");
+    setSheet("peek");
     if (selectedId == null) return;
     let cancelled = false;
     fetchLot(selectedId)
@@ -51,7 +59,33 @@ export function LotDrawer() {
   }, [lot]);
 
   if (selectedId == null) return null;
-  const { select, setPreviewModel, setModalModel } = useStore.getState();
+  const { select, setPreview, setModalModel } = useStore.getState();
+  const shownModel = lot ? effectiveModel({ ...lot, modelIds: lot.models.map((m) => m.id) }, preview, lot.models) : null;
+
+  const onGripDown = (e: React.PointerEvent) => {
+    if (!aside.current || window.innerWidth >= 720) return;
+    drag.current = { y: e.clientY, h: aside.current.getBoundingClientRect().height, moved: false };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+  const onGripMove = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d || !aside.current) return;
+    const dy = e.clientY - d.y;
+    if (Math.abs(dy) > 4) d.moved = true;
+    if (!d.moved) return;
+    aside.current.style.transition = "none";
+    aside.current.style.height = `${Math.max(96, Math.min(window.innerHeight * 0.78, d.h - dy))}px`;
+  };
+  const onGripUp = (e: React.PointerEvent) => {
+    const d = drag.current;
+    drag.current = null;
+    if (!d || !aside.current) return;
+    aside.current.style.transition = "";
+    aside.current.style.height = "";
+    // a tap toggles; a drag goes where it was heading
+    if (!d.moved) setSheet(sheet === "peek" ? "open" : "peek");
+    else setSheet(e.clientY - d.y < -24 ? "open" : e.clientY - d.y > 24 ? "peek" : sheet);
+  };
   const dims = lot ? lotDims(lot.polygon) : null;
   const pay = lot ? monthly(lot.price, Number(est.down) || 0, Number(est.years) || 0, Number(est.rate) || 0) : 0;
 
@@ -66,19 +100,23 @@ export function LotDrawer() {
   };
 
   return (
-    <aside className="overlay drawer" aria-label="Lot details">
+    <aside ref={aside} className={`overlay drawer ${sheet}`} aria-label="Lot details">
+      <div className="sheet-grip" role="button" tabIndex={0} aria-label={sheet === "peek" ? "Show all lot details" : "Show less"} aria-expanded={sheet === "open"}
+        onPointerDown={onGripDown} onPointerMove={onGripMove} onPointerUp={onGripUp} onPointerCancel={onGripUp}
+        onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setSheet(sheet === "peek" ? "open" : "peek"))}><span /></div>
       {error && <p className="error" style={{ padding: 18 }}>{error}</p>}
       {!lot && !error && <div className="skeleton" aria-label="Loading lot"><div /><div /><div /><div /></div>}
       {lot && dims && (
         <>
-          <div className="drawer-head">
+          <div className="drawer-head" onClick={() => sheet === "peek" && window.innerWidth < 720 && setSheet("open")}>
             <span className="label">{lot.block.name}</span>
             <h2 ref={heading} tabIndex={-1} className="mono" style={{ fontFamily: "var(--font)" }}>Lot {lot.lotNumber}</h2>
             <div className="row">
               <span className={`status ${lot.status}`}><span className={`swatch ${lot.status}`} aria-hidden="true" />{lot.status}</span>
               {lot.notes?.toLowerCase().includes("corner") && <span className="tag">Corner</span>}
+              <b className="peek-price num">{formatPrice(lot.price)}</b>
             </div>
-            <button className="quiet close" aria-label="Close lot details" onClick={() => select(null)}><Icon name="x" /></button>
+            <button className="quiet close" aria-label="Close lot details" onClick={(e) => { e.stopPropagation(); select(null); }}><Icon name="x" /></button>
           </div>
           <div className="drawer-body">
             <div className="facts">
@@ -122,7 +160,10 @@ export function LotDrawer() {
               ) : (
                 <ul className="models">
                   {lot.models.map((m) => {
-                    const on = previewModelId === m.id;
+                    const on = shownModel?.id === m.id;
+                    const asset = houseIfLoaded(m.glbUrl);
+                    const load = m.glbUrl ? modelLoads[m.glbUrl] : undefined;
+                    const tight = on && asset && !asset.placeholder && !placeOnLot(lot.polygon, asset.size.x, asset.size.z).fits;
                     return (
                       <li key={m.id} className={on ? "active" : ""}>
                         <button className="thumb" onClick={() => setModalModel(m.id)} disabled={!m.glbUrl} aria-label={`View ${m.name} in 3D`}>
@@ -132,11 +173,13 @@ export function LotDrawer() {
                           <strong>{m.name}</strong>
                           <div className="spec">{m.floorAreaSqm} sqm floor · {m.bedrooms} bed · {m.bathrooms} bath</div>
                           <div className="row">
-                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => setPreviewModel(on ? null : m.id)} disabled={!m.glbUrl}>
+                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => setPreview(on ? "none" : m.id)} disabled={!m.glbUrl}>
                               <Icon name="home" />{on ? "On this lot" : "Place on lot"}
                             </button>
                             <button className="small quiet" onClick={() => setModalModel(m.id)} disabled={!m.glbUrl}><Icon name="cube" />3D</button>
                           </div>
+                          {tight && <div className="spec">Wider than this lot allows, shown scaled down to fit.</div>}
+                          {on && load?.error && <div className="spec">The 3D file could not be shown, so a plain block stands in.</div>}
                         </div>
                       </li>
                     );

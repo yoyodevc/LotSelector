@@ -1,14 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { sunPosition } from "./celestial";
-import { useSceneTime } from "./SkySystem";
 import type { LampSpot } from "./Streets";
-
-const deg = Math.PI / 180;
-const smooth = (a: number, b: number, x: number) => {
-  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-  return t * t * (3 - 2 * t);
-};
 
 const POLE_H = 6.5, ARM = 1.4;
 
@@ -30,10 +22,7 @@ function glowTexture() {
 
 /** Instanced street lamps. Lit from dusk: the head glows, a halo hangs around it and a warm pool lies on the road.
  *  No real point lights, so a hundred lamps cost the same as one. */
-export function StreetLamps({ spots }: { spots: LampSpot[] }) {
-  const date = useSceneTime();
-  const night = useMemo(() => 1 - smooth(-6, 3, sunPosition(date).alt / deg), [date]);
-
+export function StreetLamps({ spots, heightAt, night }: { spots: LampSpot[]; heightAt: (x: number, z: number) => number; night: number }) {
   const pole = useRef<THREE.InstancedMesh>(null!);
   const arm = useRef<THREE.InstancedMesh>(null!);
   const head = useRef<THREE.InstancedMesh>(null!);
@@ -45,7 +34,8 @@ export function StreetLamps({ spots }: { spots: LampSpot[] }) {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), up = new THREE.Vector3(0, 1, 0);
     spots.forEach((p, i) => {
       q.setFromAxisAngle(up, p.rot);
-      const at = (lx: number, y: number) => new THREE.Vector3(p.x + Math.cos(p.rot) * lx, y, p.z - Math.sin(p.rot) * lx);
+      const g = heightAt(p.x, p.z);
+      const at = (lx: number, y: number) => new THREE.Vector3(p.x + Math.cos(p.rot) * lx, g + y, p.z - Math.sin(p.rot) * lx);
       pole.current.setMatrixAt(i, m.compose(at(0, POLE_H / 2), q, s));
       arm.current.setMatrixAt(i, m.compose(at(ARM / 2, POLE_H), q, s));
       head.current.setMatrixAt(i, m.compose(at(ARM, POLE_H - 0.1), q, s));
@@ -56,7 +46,7 @@ export function StreetLamps({ spots }: { spots: LampSpot[] }) {
       r.current.instanceMatrix.needsUpdate = true;
       r.current.count = spots.length;
     }
-  }, [spots]);
+  }, [spots, heightAt]);
 
   const n = Math.max(1, spots.length);
   return (

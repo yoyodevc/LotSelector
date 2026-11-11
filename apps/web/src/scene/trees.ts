@@ -166,19 +166,3 @@ export function palmGeometry(seed = 3) {
   [...trunk, ...fronds].forEach((p) => p.dispose());
   return { trunk: t, fronds: fr };
 }
-
-/** Wind: sway grows with height above the trunk, phase varies per instance. Added to a standard material. */
-export function addWind(m: THREE.MeshStandardMaterial, uTime: { value: number }, strength = 0.06, from = 3) {
-  m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = uTime;
-    s.vertexShader = "uniform float uTime;\n" + s.vertexShader.replace(
-      "#include <begin_vertex>",
-      `#include <begin_vertex>
-       float hgt = max(position.y - ${from.toFixed(1)}, 0.0);
-       float ph = uTime * 1.1 + (instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.17);
-       float sw = (sin(ph) + 0.4 * sin(ph * 2.7 + 1.3)) * ${strength.toFixed(3)} * hgt;
-       transformed.x += sw; transformed.z += sw * 0.5;`,
-    );
-  };
-  return m;
-}
