@@ -134,4 +134,17 @@ Run these from `C:\Users\PC\LotSelector`:
 | `npm run typecheck` | Checks the code for type errors |
 | `npm test` | Runs the smoke tests (the API must be running) |
 
+### Checking the 3D map
+
+Add these to the end of the map address when you want to test the 3D view:
+
+| Address ending | What it does |
+|---|---|
+| `?tier=0`, `?tier=1` or `?tier=2` | Forces Low, Medium or High detail. Without it the map picks one for the device. Buyers can also change it under **Display**. |
+| `?probe=1` | Turns on the counters the test scripts read. Not needed for normal use. |
+
+The scripts in `apps/web/scripts` (speed test, screenshots and the click-through test) are for developers. They need Playwright with Chromium and are explained at the bottom of `docs/3D_REDESIGN_NOTES.md`.
+
+The folder `apps/web/public/draco` is needed to open compressed house models. Do not delete it.
+
 To run it as one server (for a real deployment), see the "Run in production" section of `README.md`.

@@ -1,8 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
-import { addWind, broadleafGeometry, palmGeometry, shrubGeometry } from "./trees";
+import { broadleafGeometry, palmGeometry, shrubGeometry } from "./trees";
 
 export type TreeKind = "broad" | "palm" | "shrub";
 export interface TreeSpot { x: number; y: number; z: number; s: number; rot: number; tint: number; kind: TreeKind }
@@ -11,6 +9,7 @@ export interface TreeSpot { x: number; y: number; z: number; s: number; rot: num
 function Instances({ geometry, material, spots, castShadow = true }: { geometry: THREE.BufferGeometry; material: THREE.Material; spots: TreeSpot[]; castShadow?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null!);
   useLayoutEffect(() => {
+    if (!ref.current) return; // no trees of this kind
     const o = new THREE.Object3D(), c = new THREE.Color();
     spots.forEach((sp, i) => {
       o.position.set(sp.x, sp.y, sp.z);
@@ -30,16 +29,13 @@ function Instances({ geometry, material, spots, castShadow = true }: { geometry:
   return <instancedMesh key={spots.length} ref={ref} args={[geometry, material, spots.length]} castShadow={castShadow} receiveShadow />;
 }
 
-/** Every tree and shrub in the scene: three broadleaf variants, two palm variants, shrubs. Canopies sway in the wind. */
+/** Every tree and shrub in the scene: three broadleaf variants, two palm variants, shrubs. Still, so the map only redraws when something changes. */
 export function Forest({ spots, visible }: { spots: TreeSpot[]; visible: boolean }) {
-  const uTime = useRef({ value: 0 });
-  useFrame((_, dt) => { uTime.current.value += dt; });
-
   const assets = useMemo(() => {
-    const leafy = addWind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }), uTime.current, 0.035, 3.5);
-    const frond = addWind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }), uTime.current, 0.05, 8);
+    const leafy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+    const frond = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
     const trunk = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-    const bush = addWind(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), uTime.current, 0.02, 0.3);
+    const bush = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 });
     const palms = [palmGeometry(3), palmGeometry(8)];
     return {
       broad: [broadleafGeometry(1), broadleafGeometry(4), broadleafGeometry(9)],
@@ -70,47 +66,3 @@ export function Forest({ spots, visible }: { spots: TreeSpot[]; visible: boolean
   );
 }
 
-export interface HouseSpot { x: number; y: number; z: number; rot: number; model: number }
-
-/**
- * Neighbouring houses drawn from the same house models buyers can choose, instanced per mesh part,
- * so a whole street costs a handful of draw calls.
- */
-export function NeighbourHouses({ urls, spots, visible }: { urls: string[]; spots: HouseSpot[]; visible: boolean }) {
-  const gltfs = useGLTF(urls) as unknown as { scene: THREE.Object3D }[];
-  const parts = useMemo(() => {
-    const out: { geometry: THREE.BufferGeometry; material: THREE.Material; matrices: THREE.Matrix4[] }[] = [];
-    gltfs.forEach((g, mi) => {
-      const mine = spots.filter((s) => s.model % gltfs.length === mi);
-      if (!mine.length) return;
-      g.scene.updateMatrixWorld(true);
-      // centre each model on its footprint like the lot preview does
-      const box = new THREE.Box3().setFromObject(g.scene), c = box.getCenter(new THREE.Vector3());
-      const recentre = new THREE.Matrix4().makeTranslation(-c.x, -box.min.y, -c.z);
-      g.scene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (!m.isMesh) return;
-        const local = recentre.clone().multiply(m.matrixWorld);
-        const matrices = mine.map((s) => new THREE.Matrix4().compose(new THREE.Vector3(s.x, s.y, s.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), s.rot), new THREE.Vector3(1, 1, 1)).multiply(local));
-        out.push({ geometry: m.geometry, material: m.material as THREE.Material, matrices });
-      });
-    });
-    return out;
-  }, [gltfs, spots]);
-
-  return (
-    <group visible={visible}>
-      {parts.map((p, i) => <HousePart key={i} {...p} />)}
-    </group>
-  );
-}
-
-function HousePart({ geometry, material, matrices }: { geometry: THREE.BufferGeometry; material: THREE.Material; matrices: THREE.Matrix4[] }) {
-  const ref = useRef<THREE.InstancedMesh>(null!);
-  useLayoutEffect(() => {
-    matrices.forEach((m, i) => ref.current.setMatrixAt(i, m));
-    ref.current.instanceMatrix.needsUpdate = true;
-    ref.current.computeBoundingSphere();
-  }, [matrices]);
-  return <instancedMesh ref={ref} args={[geometry, material, matrices.length]} castShadow receiveShadow />;
-}

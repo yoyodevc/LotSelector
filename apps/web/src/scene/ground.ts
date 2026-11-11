@@ -34,9 +34,9 @@ export function fbm(x: number, z: number, oct = 5) {
   return sum / norm;
 }
 
-export const MARGIN = 58; // the land extends this far beyond the lots
-const FLAT = 14; // graded pad around the lots
-const RELIEF = 5; // highest the surrounding ground rises, in meters
+export const MARGIN = 38; // the land extends this far beyond the lots
+const FLAT = 12; // graded pad around the lots
+const RELIEF = 4; // highest the surrounding ground rises, in meters
 export const BASE_Y = -3.2; // underside of the site model
 
 /**

@@ -1,33 +1,41 @@
 import { useMemo } from "react";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Amenity, Road } from "../api";
 import { smoothLine, normals, type P } from "./geo";
 import { useStore } from "../store";
 
-/** Flat ribbon of half-width hw along a polyline, at height y. */
-function ribbon(line: P[], ns: P[], hw: number, y: number, off = 0) {
-  const pos: number[] = [], idx: number[] = [], uv: number[] = [];
+type H = (x: number, z: number) => number;
+
+/** Ribbon of half-width hw along a polyline, draped on the ground at height y above it. */
+function ribbon(line: P[], ns: P[], hw: number, y: number, h: H, off = 0) {
+  const pos: number[] = [], idx: number[] = [], uv: number[] = [], nor: number[] = [];
   let dist = 0;
   line.forEach((p, i) => {
     const n = ns[i];
     if (i) dist += Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1]);
     const cx = p[0] + n[0] * off, cz = p[1] + n[1] * off;
-    pos.push(cx + n[0] * hw, y, cz + n[1] * hw, cx - n[0] * hw, y, cz - n[1] * hw);
+    const gy = h(cx, cz) + y; // level across the width, like a real carriageway
+    pos.push(cx + n[0] * hw, gy, cz + n[1] * hw, cx - n[0] * hw, gy, cz - n[1] * hw);
     uv.push(0, dist / 2.4, 1, dist / 2.4);
+    nor.push(0, 1, 0, 0, 1, 0);
     if (i) {
       const a = (i - 1) * 2;
       idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
     }
   });
+  // triangles must face up, or the two-sided material lights them from below and the road goes black
+  if (idx.length >= 3) {
+    const [a, b, c] = [idx[0] * 3, idx[1] * 3, idx[2] * 3];
+    const up = (pos[b + 2] - pos[a + 2]) * (pos[c] - pos[a]) - (pos[b] - pos[a]) * (pos[c + 2] - pos[a + 2]);
+    if (up < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   g.setIndex(idx);
-  g.computeVertexNormals();
-  // ribbons are built from either winding; force normals up so lighting is consistent
-  const nor = g.attributes.normal as THREE.BufferAttribute;
-  for (let i = 0; i < nor.count; i++) nor.setXYZ(i, 0, 1, 0);
   return g;
 }
 
@@ -63,101 +71,65 @@ function makePavementTexture() {
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 4;
   return t;
 }
 
-const ASPHALT = "#55595c", CONCRETE = "#c3c1b8", CURB = "#e6e3da", PAINT = "#f1ecd2";
+const ASPHALT = "#55595c", CURB = "#e6e3da", PAINT = "#f1ecd2";
 
-function Street({ road, pavement }: { road: Road; pavement: THREE.Texture }) {
-  const showLabels = useStore((s) => s.layers.labels);
-  // the turning-circle footpath is a ring, so its slabs are laid out on the ring's own planar UVs
-  const ringPavement = useMemo(() => {
-    const t = pavement.clone();
-    const n = Math.max(2, ((road.endRadiusM ?? 0) * 2 + 6) / 2.4);
-    t.repeat.set(n, n);
-    t.needsUpdate = true;
-    return t;
-  }, [pavement, road.endRadiusM]);
-  const parts = useMemo(() => {
-    const line = smoothLine(road.points, 1);
-    const ns = normals(line);
-    const hw = road.widthM / 2;
-    const end = line[line.length - 1];
-    // dashed centre line on roads wide enough for two lanes: 3 m dash, 4 m gap
-    const dashes: { x: number; z: number; rot: number }[] = [];
-    if (road.widthM >= 6) {
-      for (let i = 4; i < line.length - 4; i += 7) {
-        const a = line[i], b = line[i + 1];
-        if (road.endRadiusM && Math.hypot(a[0] - end[0], a[1] - end[1]) < road.endRadiusM + 2) continue;
-        dashes.push({ x: a[0], z: a[1], rot: Math.atan2(b[0] - a[0], b[1] - a[1]) });
-      }
+/** Geometry of one road, by material, so all roads together cost a handful of draw calls. */
+function roadParts(road: Road, h: H) {
+  const line = smoothLine(road.points, 1);
+  const ns = normals(line);
+  const hw = road.widthM / 2;
+  const end = line[line.length - 1];
+  const ey = h(end[0], end[1]);
+  const walk = [ribbon(line, ns, hw + 3, 0.12, h)], curb = [ribbon(line, ns, hw + 0.25, 0.18, h)], asphalt = [ribbon(line, ns, hw, 0.24, h)];
+  const paint = [ribbon(line, ns, 0.07, 0.27, h, hw - 0.5), ribbon(line, ns, 0.07, 0.27, h, -(hw - 0.5))];
+  // dashed centre line on roads wide enough for two lanes: 3 m dash, 4 m gap
+  if (road.widthM >= 6) {
+    for (let i = 4; i < line.length - 7; i += 7) {
+      if (road.endRadiusM && Math.hypot(line[i][0] - end[0], line[i][1] - end[1]) < road.endRadiusM + 2) continue;
+      const seg = line.slice(i, i + 4);
+      paint.push(ribbon(seg, normals(seg), 0.09, 0.27, h));
     }
-    return {
-      walk: ribbon(line, ns, hw + 3, 0.12),
-      curb: ribbon(line, ns, hw + 0.25, 0.18),
-      asphalt: ribbon(line, ns, hw, 0.24),
-      walkEnd: road.endRadiusM ? ringGeom(end, road.endRadiusM - 0.5, road.endRadiusM + 3, 0.14) : null,
-      curbEnd: road.endRadiusM ? disc(end, road.endRadiusM + 0.25, 0.2) : null,
-      asphaltEnd: road.endRadiusM ? disc(end, road.endRadiusM, 0.26) : null,
-      island: road.endRadiusM ? disc(end, road.endRadiusM * 0.32, 0.32) : null,
-      dashes,
-      edgeL: ribbon(line, ns, 0.07, 0.27, hw - 0.5),
-      edgeR: ribbon(line, ns, 0.07, 0.27, -(hw - 0.5)),
-      edgeEnd: road.endRadiusM ? ringGeom(end, road.endRadiusM - 0.57, road.endRadiusM - 0.43, 0.27) : null,
-      label: line[Math.floor(line.length * (road.endRadiusM ? 0.55 : 0.12))],
-    };
-  }, [road]);
-
-  return (
-    <group>
-      <mesh geometry={parts.walk} receiveShadow><meshStandardMaterial map={pavement} roughness={0.95} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>
-      <mesh geometry={parts.curb} receiveShadow><meshStandardMaterial color={CURB} roughness={0.9} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
-      <mesh geometry={parts.asphalt} receiveShadow><meshStandardMaterial color={ASPHALT} roughness={0.92} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} /></mesh>
-      {parts.walkEnd && <mesh geometry={parts.walkEnd} receiveShadow><meshStandardMaterial map={ringPavement} roughness={0.95} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1.5} polygonOffsetUnits={-1.5} /></mesh>}
-      {parts.curbEnd && <mesh geometry={parts.curbEnd} receiveShadow><meshStandardMaterial color={CURB} roughness={0.9} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2.5} polygonOffsetUnits={-2.5} /></mesh>}
-      {parts.asphaltEnd && <mesh geometry={parts.asphaltEnd} receiveShadow><meshStandardMaterial color={ASPHALT} roughness={0.92} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-3.5} polygonOffsetUnits={-3.5} /></mesh>}
-      {parts.island && <mesh geometry={parts.island} receiveShadow><meshStandardMaterial color="#6f9a55" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-5} polygonOffsetUnits={-5} /></mesh>}
-      <mesh geometry={parts.edgeL}><meshStandardMaterial color={PAINT} roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></mesh>
-      <mesh geometry={parts.edgeR}><meshStandardMaterial color={PAINT} roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></mesh>
-      {parts.edgeEnd && <mesh geometry={parts.edgeEnd}><meshStandardMaterial color={PAINT} roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-5} polygonOffsetUnits={-5} /></mesh>}
-      {parts.dashes.map((d, i) => (
-        <mesh key={i} position={[d.x, 0.27, d.z]} rotation-y={d.rot}>
-          <boxGeometry args={[0.18, 0.02, 3]} />
-          <meshStandardMaterial color={PAINT} roughness={0.7} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} />
-        </mesh>
-      ))}
-      {showLabels && (
-        <Html position={[parts.label[0], 0.4, parts.label[1]]} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
-          <div className="streetname">{road.name}</div>
-        </Html>
-      )}
-    </group>
-  );
+  }
+  let ring: THREE.BufferGeometry | null = null, island: THREE.BufferGeometry | null = null;
+  if (road.endRadiusM) {
+    ring = ringGeom(end, road.endRadiusM - 0.5, road.endRadiusM + 3, ey + 0.14);
+    curb.push(disc(end, road.endRadiusM + 0.25, ey + 0.2));
+    asphalt.push(disc(end, road.endRadiusM, ey + 0.26));
+    paint.push(ringGeom(end, road.endRadiusM - 0.57, road.endRadiusM - 0.43, ey + 0.29));
+    island = disc(end, road.endRadiusM * 0.32, ey + 0.32);
+  }
+  const label = line[Math.floor(line.length * (road.endRadiusM ? 0.55 : 0.12))];
+  return { walk, curb, asphalt, paint, ring, island, label: [label[0], h(label[0], label[1]) + 0.4, label[1]] as [number, number, number] };
 }
 
-function Park({ amenity }: { amenity: Amenity }) {
+function Park({ amenity, h }: { amenity: Amenity; h: H }) {
   const showLabels = useStore((s) => s.layers.labels);
   const { lawn, path, label } = useMemo(() => {
     const shape = new THREE.Shape();
     amenity.polygon.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)));
     const lawn = new THREE.ShapeGeometry(shape);
     lawn.rotateX(-Math.PI / 2);
-    lawn.translate(0, 0.1, 0);
+    const lp = lawn.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < lp.count; i++) lp.setY(i, h(lp.getX(i), lp.getZ(i)) + 0.1);
+    lawn.computeVertexNormals();
     // a looping gravel path inset from the edge
     const cx = amenity.polygon.reduce((t, p) => t + p[0], 0) / amenity.polygon.length;
     const cz = amenity.polygon.reduce((t, p) => t + p[1], 0) / amenity.polygon.length;
     const ring = amenity.polygon.map(([x, z]) => [cx + (x - cx) * 0.72, cz + (z - cz) * 0.62] as P);
     const loop = smoothLine([...ring, ring[0]], 1);
-    const path = ribbon(loop, normals(loop), 1.1, 0.16);
-    return { lawn, path, label: [cx, cz] as P };
-  }, [amenity]);
+    const path = ribbon(loop, normals(loop), 1.1, 0.16, h);
+    return { lawn, path, label: [cx, h(cx, cz) + 1, cz] as [number, number, number] };
+  }, [amenity, h]);
   return (
     <group>
       <mesh geometry={lawn} receiveShadow><meshStandardMaterial color="#8db866" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>
       <mesh geometry={path} receiveShadow><meshStandardMaterial color="#d8cdb2" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
       {showLabels && (
-        <Html position={[label[0], 1, label[1]]} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
+        <Html position={label} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
           <div className="placename">{amenity.name}</div>
         </Html>
       )}
@@ -165,12 +137,43 @@ function Park({ amenity }: { amenity: Amenity }) {
   );
 }
 
-export function Streets({ roads, amenities }: { roads: Road[]; amenities: Amenity[] }) {
+export function Streets({ roads, amenities, heightAt: h }: { roads: Road[]; amenities: Amenity[]; heightAt: H }) {
+  const showLabels = useStore((s) => s.layers.labels);
   const pavement = useMemo(makePavementTexture, []);
+  const m = useMemo(() => {
+    const parts = roads.map((r) => roadParts(r, h));
+    const join = (k: "walk" | "curb" | "asphalt" | "paint") => {
+      const all = parts.flatMap((p) => p[k]);
+      // discs and rings come without an index: flatten everything so the pieces merge
+      const out = all.length ? mergeGeometries(all.map((g) => (g.index ? g.toNonIndexed() : g))) : null;
+      return out;
+    };
+    const rings = parts.flatMap((p, i) => {
+      if (!p.ring) return [];
+      const t: THREE.Texture = pavement.clone();
+      const n = Math.max(2, ((roads[i].endRadiusM ?? 0) * 2 + 6) / 2.4);
+      t.repeat.set(n, n);
+      t.needsUpdate = true;
+      return [{ geometry: p.ring, map: t }];
+    });
+    const islands = parts.map((p) => p.island).filter((g): g is THREE.BufferGeometry => !!g);
+    return { walk: join("walk"), curb: join("curb"), asphalt: join("asphalt"), paint: join("paint"), rings, island: islands.length ? mergeGeometries(islands) : null, labels: parts.map((p) => p.label) };
+  }, [roads, h, pavement]);
+
   return (
     <group>
-      {roads.map((r) => <Street key={r.id} road={r} pavement={pavement} />)}
-      {amenities.map((a) => <Park key={a.id} amenity={a} />)}
+      {m.walk && <mesh geometry={m.walk} receiveShadow><meshStandardMaterial map={pavement} roughness={0.95} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>}
+      {m.rings.map((r, i) => <mesh key={i} geometry={r.geometry} receiveShadow><meshStandardMaterial map={r.map} roughness={0.95} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1.5} polygonOffsetUnits={-1.5} /></mesh>)}
+      {m.curb && <mesh geometry={m.curb} receiveShadow><meshStandardMaterial color={CURB} roughness={0.9} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>}
+      {m.asphalt && <mesh geometry={m.asphalt} receiveShadow><meshStandardMaterial color={ASPHALT} roughness={0.92} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} /></mesh>}
+      {m.paint && <mesh geometry={m.paint}><meshStandardMaterial color={PAINT} roughness={0.7} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-4} polygonOffsetUnits={-4} /></mesh>}
+      {m.island && <mesh geometry={m.island} receiveShadow><meshStandardMaterial color="#6f9a55" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-5} polygonOffsetUnits={-5} /></mesh>}
+      {showLabels && roads.map((r, i) => (
+        <Html key={r.id} position={m.labels[i]} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
+          <div className="streetname">{r.name}</div>
+        </Html>
+      ))}
+      {amenities.map((a) => <Park key={a.id} amenity={a} h={h} />)}
     </group>
   );
 }

@@ -1,102 +1,369 @@
-import { useEffect, useRef } from "react";
+// Camera for the site: orbit, pan and zoom with limits, fly-to presets framed in the part of the screen the
+// panels leave free, keyboard control, and a turntable mode for the model viewer.
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OC } from "three-stdlib";
+import type { Lot, Road } from "../api";
 import { useStore } from "../store";
+import { centroid, smoothLine } from "./geo";
+import type { SiteBounds } from "./ground";
 
 interface Props {
   focus: { x: number; y: number; z: number; radius: number } | null;
   overview: { x: number; z: number; radius: number };
+  bounds: SiteBounds;
+  lots: Lot[];
+  roads: Road[];
+  heightAt: (x: number, z: number) => number;
+  /** model viewer: orbit this box instead of the site */
+  showroom: { x: number; y: number; z: number; radius: number } | null;
+  /** false until the loading screen lifts; the camera then settles from a little further out */
+  ready: boolean;
 }
 
-/** OrbitControls plus an interruptible fly-to for the selected lot and the view presets. */
-export function CameraRig({ focus, overview }: Props) {
+const MAX_POLAR = Math.PI / 2 - 0.08; // just above the horizon, so the camera never goes under the ground
+const MIN_DISTANCE = 14;
+type Goal = { target: THREE.Vector3; pos: THREE.Vector3 };
+
+/** The part of the canvas no panel covers, in CSS pixels relative to the canvas. */
+function freeRect(canvas: HTMLElement) {
+  const r = canvas.getBoundingClientRect();
+  const q = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+  const modal = q(".modal-canvas");
+  if (modal && modal.width > 0) return { x: modal.left - r.left, y: modal.top - r.top, w: modal.width, h: modal.height, W: r.width, H: r.height };
+  let left = r.left, right = r.right, top = r.top, bottom = r.bottom;
+  const bar = q(".brandbar"), find = q(".find"), drawer = q(".drawer"), ctl = q(".viewctl");
+  if (bar) top = Math.max(top, bar.bottom);
+  if (r.width < 720) {
+    if (find && find.height < r.height * 0.3) top = Math.max(top, find.bottom);
+    if (drawer) bottom = Math.min(bottom, drawer.top);
+    else if (ctl) bottom = Math.min(bottom, ctl.top);
+  } else {
+    if (find && find.height > 160) left = Math.max(left, find.right);
+    if (drawer) right = Math.min(right, drawer.left);
+    if (ctl) bottom = Math.min(bottom, ctl.top);
+  }
+  // a panel that covers nearly everything is ignored rather than framed around
+  if (right - left < r.width * 0.3) { left = r.left; right = r.right; }
+  if (bottom - top < r.height * 0.25) { top = r.top; bottom = r.bottom; }
+  return { x: left - r.left, y: top - r.top, w: right - left, h: bottom - top, W: r.width, H: r.height };
+}
+
+export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, showroom, ready }: Props) {
   const controls = useRef<OC>(null!);
-  const { camera } = useThree();
-  const goal = useRef<{ target: THREE.Vector3; pos: THREE.Vector3 } | null>(null);
+  const { camera, gl, invalidate } = useThree();
+  const cam = camera as THREE.PerspectiveCamera;
+  const goal = useRef<Goal | null>(null);
   const view = useStore((s) => s.view);
   const lastView = useRef(view.n);
-  const reduced = useRef(typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const reduced = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  const free = useRef({ x: 0, y: 0, w: 1, h: 1, W: 1, H: 1 });
+  const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
+  const saved = useRef<Goal | null>(null);
+  const maxDistance = useRef(overview.radius * 5);
 
-  const overviewGoal = () => {
-    const target = new THREE.Vector3(overview.x, 0, overview.z);
-    const pos = new THREE.Vector3(overview.x + overview.radius * 0.75, overview.radius * 1.45, overview.z + overview.radius * 2.1);
-    // on desktop the Find a lot panel covers the left of the screen: aim a little to the left of the
-    // site so the whole subdivision lands in the free area
-    if (typeof window !== "undefined" && window.innerWidth >= 720) {
-      const toCam = new THREE.Vector3(pos.x - target.x, 0, pos.z - target.z).normalize();
-      const screenLeft = new THREE.Vector3(-toCam.z, 0, toCam.x).multiplyScalar(overview.radius * 0.2);
-      target.add(screenLeft);
-      pos.add(screenLeft);
+  /** Tangents of the half angles of the free area, as seen from the (shifted) optical centre. */
+  const halfTans = () => {
+    const f = free.current, t = Math.tan((cam.fov * Math.PI) / 360);
+    return { v: t * (f.h / f.H), h: t * (f.W / f.H) * (f.w / f.W) };
+  };
+  /** Closest distance along dir at which every point lands inside the free area. */
+  const fitPoints = (points: THREE.Vector3[], target: THREE.Vector3, dir: THREE.Vector3, margin = 0.9) => {
+    const { v, h } = halfTans();
+    const fwd = dir.clone().negate();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = new THREE.Vector3().crossVectors(right, fwd).normalize();
+    let lo = 5, hi = 6000;
+    const p = new THREE.Vector3(), eye = new THREE.Vector3();
+    for (let i = 0; i < 28; i++) {
+      const d = (lo + hi) / 2;
+      eye.copy(target).addScaledVector(dir, d);
+      const ok = points.every((q) => {
+        p.copy(q).sub(eye);
+        const z = p.dot(fwd);
+        return z > 1 && Math.abs(p.dot(right) / z) <= h * margin && Math.abs(p.dot(up) / z) <= v * margin;
+      });
+      if (ok) hi = d; else lo = d;
     }
-    return { target, pos };
+    return hi;
+  };
+  const fitSphere = (radius: number) => { const { v, h } = halfTans(); return radius / Math.sin(Math.atan(Math.min(v, h))); };
+
+  // what the overview has to show: every lot corner, at ground level and at roof height
+  const corners = useMemo(() => {
+    const out: THREE.Vector3[] = [];
+    for (const l of lots) for (const [x, z] of l.polygon) for (const y of [0, 8]) out.push(new THREE.Vector3(x, l.elevation + y, z));
+    return out;
+  }, [lots]);
+
+  const overviewGoal = (): Goal => {
+    const target = new THREE.Vector3(overview.x, 0, overview.z);
+    // look along the short side of the site when the free area is tall (phones), along the long side otherwise
+    const wide = bounds.maxX - bounds.minX >= bounds.maxZ - bounds.minZ;
+    const portrait = free.current.h > free.current.w * 1.15;
+    const dir = (wide !== portrait ? new THREE.Vector3(0.32, 0.95, 1) : new THREE.Vector3(1, 0.95, 0.32)).normalize();
+    const d = fitPoints(corners, target, dir, 0.88);
+    maxDistance.current = Math.max(d * 1.5, 160);
+    return { target, pos: target.clone().addScaledVector(dir, d) };
   };
 
-  // initial overview camera
+  const lotGoal = (close: boolean): Goal => {
+    if (!focus) return overviewGoal();
+    const target = new THREE.Vector3(focus.x, focus.y + 1.5, focus.z);
+    // keep the current viewing direction, but stay above a comfortable oblique angle
+    const dir = cam.position.clone().sub(controls.current.target).normalize();
+    dir.y = THREE.MathUtils.clamp(dir.y, 0.55, 0.82);
+    dir.normalize();
+    const d = Math.max(MIN_DISTANCE + 6, fitSphere(close ? focus.radius * 1.35 : Math.max(focus.radius * 2.1, 26)));
+    return { target, pos: target.clone().addScaledVector(dir, d) };
+  };
+
+  const planGoal = (): Goal => {
+    const dir = new THREE.Vector3(0, 1, 0.0005).normalize(); // straight down, north up
+    if (focus) {
+      const target = new THREE.Vector3(focus.x, focus.y, focus.z);
+      return { target, pos: target.clone().addScaledVector(dir, fitSphere(focus.radius * 2.4)) };
+    }
+    const target = new THREE.Vector3(overview.x, 0, overview.z);
+    return { target, pos: target.clone().addScaledVector(dir, fitPoints(corners, target, dir, 0.9)) };
+  };
+
+  const roadLines = useMemo(() => roads.map((r) => ({ r, line: smoothLine(r.points, 2) })), [roads]);
+  /** Standing on the road: in front of the selected lot, or looking down the main street. */
+  const streetGoal = (): Goal => {
+    if (!roadLines.length) return lotGoal(true);
+    if (focus) {
+      let best: number[] | null = null, bd = Infinity, width = 8;
+      for (const { r, line } of roadLines) for (const p of line) {
+        const d = Math.hypot(p[0] - focus.x, p[1] - focus.z);
+        if (d < bd) { bd = d; best = p; width = r.widthM; }
+      }
+      const n = new THREE.Vector3(best![0] - focus.x, 0, best![1] - focus.z).normalize();
+      const target = new THREE.Vector3(focus.x, focus.y + 3, focus.z);
+      const pos = new THREE.Vector3(best![0], 0, best![1]).addScaledVector(n, width / 2 + 11);
+      pos.y = heightAt(pos.x, pos.z) + 3;
+      return { target, pos };
+    }
+    const { line } = roadLines.reduce((a, b) => (b.line.length > a.line.length ? b : a));
+    const a = line[Math.floor(line.length * 0.12)], b = line[Math.floor(line.length * 0.4)];
+    return { target: new THREE.Vector3(b[0], heightAt(b[0], b[1]) + 2, b[1]), pos: new THREE.Vector3(a[0], heightAt(a[0], a[1]) + 4, a[1]) };
+  };
+
+  const fly = (g: Goal) => { goal.current = g; invalidate(); };
+
+  // keep the free area and the optical centre current: panels open, close and resize without telling the canvas
   useEffect(() => {
+    const measure = () => {
+      const f = freeRect(gl.domElement);
+      const o = offset.current;
+      const tx = f.x + f.w / 2 - f.W / 2, ty = f.y + f.h / 2 - f.H / 2;
+      const changed = Math.abs(tx - o.tx) > 0.5 || Math.abs(ty - o.ty) > 0.5 || Math.abs(f.w - free.current.w) > 0.5 || Math.abs(f.h - free.current.h) > 0.5;
+      free.current = f;
+      if (changed) { o.tx = tx; o.ty = ty; invalidate(); }
+    };
+    measure();
+    const id = setInterval(measure, 200);
+    window.addEventListener("resize", measure);
+    return () => { clearInterval(id); window.removeEventListener("resize", measure); };
+  }, [gl, invalidate]);
+
+  // first view: the overview, from further out until the loading screen lifts
+  const started = useRef(false);
+  useEffect(() => {
+    free.current = freeRect(gl.domElement);
     const g = overviewGoal();
-    camera.position.copy(g.pos);
+    if (!ready && !reduced && useStore.getState().selectedId == null) {
+      const far = g.pos.clone().sub(g.target).multiplyScalar(1.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.22).add(g.target);
+      cam.position.copy(far);
+    } else cam.position.copy(g.pos);
     controls.current.target.copy(g.target);
     controls.current.update();
-  }, [overview.x, overview.z, overview.radius, camera]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const focusGoal = () => {
-    if (!focus) return overviewGoal();
-    const target = new THREE.Vector3(focus.x, focus.y, focus.z);
-    // keep the current viewing direction, but stay above a comfortable oblique angle
-    const dir = camera.position.clone().sub(controls.current.target).normalize();
-    dir.y = Math.max(dir.y, 0.55);
-    dir.normalize();
-    // frame the lot in the part of the screen the details panel leaves free:
-    // left of centre on desktop (panel on the right), upper half on phones (sheet at the bottom)
-    const toCam = new THREE.Vector3(dir.x, 0, dir.z).normalize();
-    const right = new THREE.Vector3(-toCam.z, 0, toCam.x);
-    const phone = typeof window !== "undefined" && window.innerWidth < 720;
-    const aim = target.clone().add(phone ? toCam.multiplyScalar(18) : right.multiplyScalar(-14));
-    return { target: aim, pos: aim.clone().add(dir.multiplyScalar(Math.max(62, focus.radius * 4.6))) };
-  };
-
-  // selection changes: fly to the lot (or back out when cleared)
+    started.current = false;
+    invalidate();
+  }, [overview.x, overview.z, overview.radius]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    goal.current = focusGoal();
+    if (!ready || started.current) return;
+    started.current = true;
+    if (showroom) return;
+    free.current = freeRect(gl.domElement);
+    fly(focus ? lotGoal(false) : overviewGoal());
+  }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // selection changes: fly to the lot. Clearing the selection leaves the camera where the buyer put it.
+  useEffect(() => {
+    if (!started.current || showroom || !focus) return;
+    free.current = freeRect(gl.domElement);
+    fly(lotGoal(false));
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // view preset buttons
   useEffect(() => {
     if (view.n === lastView.current) return;
     lastView.current = view.n;
-    if (view.preset === "overview") goal.current = overviewGoal();
-    else if (view.preset === "lot") goal.current = focusGoal();
-    else {
-      const c = focus ?? { x: overview.x, z: overview.z, y: 0 };
-      const target = new THREE.Vector3(c.x, 0, c.z);
-      goal.current = { target, pos: new THREE.Vector3(c.x, (focus ? 90 : overview.radius * 2.9), c.z + 0.01) };
-    }
+    if (showroom) return;
+    free.current = freeRect(gl.domElement);
+    fly(view.preset === "overview" ? overviewGoal() : view.preset === "lot" ? lotGoal(true) : view.preset === "street" ? streetGoal() : planGoal());
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // model viewer: park the site camera, orbit the model, and put everything back afterwards
+  useEffect(() => {
+    const c = controls.current;
+    if (!showroom) return;
+    saved.current = { target: c.target.clone(), pos: cam.position.clone() };
+    goal.current = null;
+    free.current = freeRect(gl.domElement);
+    const target = new THREE.Vector3(showroom.x, showroom.y, showroom.z);
+    const d = fitSphere(showroom.radius) * 1.08;
+    c.minDistance = showroom.radius * 0.9;
+    c.maxDistance = d * 2.5;
+    c.target.copy(target);
+    cam.position.copy(target).addScaledVector(new THREE.Vector3(0.62, 0.42, 0.66).normalize(), d);
+    c.autoRotate = !reduced;
+    c.autoRotateSpeed = 1.2;
+    c.enablePan = false;
+    c.update();
+    invalidate();
+    return () => {
+      c.autoRotate = false;
+      c.enablePan = true;
+      c.minDistance = MIN_DISTANCE;
+      c.maxDistance = maxDistance.current;
+      if (saved.current) { c.target.copy(saved.current.target); cam.position.copy(saved.current.pos); }
+      c.update();
+      invalidate();
+    };
+  }, [showroom?.x, showroom?.y, showroom?.z, showroom?.radius]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Orbit, zoom or pan by a step, eased like a fly-to. Used by the keyboard. */
+  const nudge = (dTheta: number, dPhi: number, zoom: number, panRight = 0, panForward = 0) => {
+    const c = controls.current;
+    const base = goal.current ?? { target: c.target.clone(), pos: cam.position.clone() };
+    const sph = new THREE.Spherical().setFromVector3(base.pos.clone().sub(base.target));
+    sph.theta += dTheta;
+    sph.phi = THREE.MathUtils.clamp(sph.phi + dPhi, 0.02, MAX_POLAR);
+    sph.radius = THREE.MathUtils.clamp(sph.radius * zoom, c.minDistance, c.maxDistance);
+    const target = base.target.clone();
+    if (panRight || panForward) {
+      const f = new THREE.Vector3(-Math.sin(sph.theta), 0, -Math.cos(sph.theta)), r = new THREE.Vector3(-f.z, 0, f.x);
+      target.addScaledVector(r, panRight * sph.radius).addScaledVector(f, panForward * sph.radius);
+      clampTarget(target);
+    }
+    fly({ target, pos: new THREE.Vector3().setFromSpherical(sph).add(target) });
+  };
+
+  const clampTarget = (t: THREE.Vector3) => {
+    const m = overview.radius * 0.3;
+    t.x = THREE.MathUtils.clamp(t.x, bounds.minX - m, bounds.maxX + m);
+    t.z = THREE.MathUtils.clamp(t.z, bounds.minZ - m, bounds.maxZ + m);
+    t.y = THREE.MathUtils.clamp(t.y, -2, 40);
+  };
+
+  // keyboard: arrows orbit (with Shift: pan), + and - zoom, 0 resets, Tab walks the lots, Enter selects
+  useEffect(() => {
+    const wrap = gl.domElement.closest(".canvas-wrap") as HTMLElement | null;
+    if (!wrap) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (showroom || e.altKey || e.ctrlKey || e.metaKey) return;
+      const s = useStore.getState();
+      const step = e.shiftKey;
+      let handled = true;
+      switch (e.key) {
+        case "ArrowLeft": step ? nudge(0, 0, 1, -0.12) : nudge(-0.2, 0, 1); break;
+        case "ArrowRight": step ? nudge(0, 0, 1, 0.12) : nudge(0.2, 0, 1); break;
+        case "ArrowUp": step ? nudge(0, 0, 1, 0, 0.12) : nudge(0, -0.12, 1); break;
+        case "ArrowDown": step ? nudge(0, 0, 1, 0, -0.12) : nudge(0, 0.12, 1); break;
+        case "+": case "=": nudge(0, 0, 0.8); break;
+        case "-": case "_": nudge(0, 0, 1.25); break;
+        case "0": case "Home": s.requestView("overview"); break;
+        case "Enter": case " ":
+          if (s.focusId != null) s.select(s.focusId); else handled = false;
+          break;
+        case "Tab": {
+          const i = lots.findIndex((l) => l.id === s.focusId);
+          const next = i < 0 ? (e.shiftKey ? lots.length - 1 : 0) : i + (e.shiftKey ? -1 : 1);
+          // past either end, Tab leaves the map like any other control
+          if (next < 0 || next >= lots.length || (i < 0 && e.shiftKey)) { s.setFocus(null); handled = false; break; }
+          const lot = lots[next];
+          s.setFocus(lot.id);
+          // bring the lot to the middle without changing angle or zoom
+          const [x, z] = centroid(lot.polygon);
+          const c = controls.current;
+          const d = new THREE.Vector3(x - c.target.x, lot.elevation - c.target.y, z - c.target.z);
+          fly({ target: c.target.clone().add(d), pos: cam.position.clone().add(d) });
+          break;
+        }
+        default: handled = false;
+      }
+      if (handled) e.preventDefault();
+    };
+    const onBlur = () => useStore.getState().setFocus(null);
+    wrap.addEventListener("keydown", onKey);
+    wrap.addEventListener("blur", onBlur);
+    return () => { wrap.removeEventListener("keydown", onKey); wrap.removeEventListener("blur", onBlur); };
+  }, [gl, lots, showroom, overview, bounds]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useFrame((_, dt) => {
+    const c = controls.current;
+    // ease the optical centre toward the middle of the free area
+    const o = offset.current;
+    const f = free.current;
+    if (o.x !== o.tx || o.y !== o.ty || cam.view?.fullWidth !== f.W || cam.view?.fullHeight !== f.H) {
+      const k = reduced || showroom || !started.current ? 1 : 1 - Math.pow(0.0015, Math.min(dt, 0.05));
+      o.x += (o.tx - o.x) * k;
+      o.y += (o.ty - o.y) * k;
+      if (Math.abs(o.tx - o.x) < 0.3) o.x = o.tx;
+      if (Math.abs(o.ty - o.y) < 0.3) o.y = o.ty;
+      if (f.W > 1 && f.H > 1) cam.setViewOffset(f.W, f.H, -o.x, -o.y, f.W, f.H);
+      if (o.x !== o.tx || o.y !== o.ty) invalidate();
+    }
+    if (showroom) { if (c.autoRotate) invalidate(); return; }
+    c.maxDistance = maxDistance.current;
     const g = goal.current;
     if (!g) return;
     // exponential ease-out: fast start, soft landing, frame-rate independent
-    const k = reduced.current ? 1 : 1 - Math.pow(0.0008, Math.min(dt, 0.05));
-    controls.current.target.lerp(g.target, k);
-    camera.position.lerp(g.pos, k);
-    controls.current.update();
-    if (camera.position.distanceTo(g.pos) < 0.05 && controls.current.target.distanceTo(g.target) < 0.05) goal.current = null;
+    const k = reduced ? 1 : 1 - Math.pow(0.0008, Math.min(dt, 0.05));
+    c.target.lerp(g.target, k);
+    cam.position.lerp(g.pos, k);
+    c.update();
+    if (cam.position.distanceTo(g.pos) < 0.05 && c.target.distanceTo(g.target) < 0.05) goal.current = null;
+    else invalidate();
   });
+
+  // limits that hold however the camera is moved: stay near the site and above the ground
+  const guarding = useRef(false);
+  const guard = () => {
+    const c = controls.current;
+    if (!c || guarding.current) return;
+    guarding.current = true;
+    if (!showroom) {
+      const before = c.target.clone();
+      clampTarget(c.target);
+      cam.position.add(c.target.clone().sub(before));
+      const floor = heightAt(cam.position.x, cam.position.z) + 1.6;
+      if (cam.position.y < floor) cam.position.y = floor;
+      const off = cam.position.clone().sub(c.target);
+      document.documentElement.style.setProperty("--cam-az", `${Math.atan2(off.x, off.z).toFixed(3)}rad`);
+    }
+    guarding.current = false;
+  };
 
   return (
     <OrbitControls
       ref={controls as any}
       makeDefault
       enableDamping
-      dampingFactor={0.09}
-      maxPolarAngle={Math.PI / 2 - 0.08}
-      minDistance={10}
+      dampingFactor={0.1}
+      maxPolarAngle={MAX_POLAR}
+      minDistance={MIN_DISTANCE}
       maxDistance={overview.radius * 5}
       screenSpacePanning={false}
-      onStart={() => (goal.current = null)}
+      zoomToCursor
+      onStart={() => { goal.current = null; }}
+      onChange={guard}
     />
   );
 }

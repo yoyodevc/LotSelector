@@ -133,7 +133,7 @@ function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { v
 }
 
 /** Atlas with one cell per lot number, drawn in Geist Mono once the font has arrived. */
-const CELL_W = 160, CELL_H = 56, COLS = 12;
+const CELL_W = 128, CELL_H = 56, COLS = 14;
 function makeLabelAtlas(lots: Lot[]) {
   const rows = Math.max(1, Math.ceil(lots.length / COLS));
   const c = document.createElement("canvas");
@@ -149,10 +149,10 @@ function makeLabelAtlas(lots: Lot[]) {
     g.font = `500 ${size}px "Geist Mono", ui-monospace, monospace`;
     const w = g.measureText(l.lotNumber).width;
     if (w > CELL_W - 18) { size *= (CELL_W - 18) / w; g.font = `500 ${size}px "Geist Mono", ui-monospace, monospace`; }
-    g.strokeStyle = "rgba(255,255,255,0.92)";
-    g.lineWidth = 7;
+    g.strokeStyle = "rgba(20,28,25,0.62)";
+    g.lineWidth = 6;
     g.strokeText(l.lotNumber, x, y);
-    g.fillStyle = "#1b2220";
+    g.fillStyle = "#ffffff";
     g.fillText(l.lotNumber, x, y);
   });
   const t = new THREE.CanvasTexture(c);
@@ -181,7 +181,7 @@ function LotLabels({ lots, uniforms }: { lots: Lot[]; uniforms: { uState: { valu
       p.set([x, l.elevation + THICKNESS + 0.3, z], i * 3);
       cell.set([i % COLS, Math.floor(i / COLS)], i * 2);
       const e = l.polygon.map((a, j) => { const b = l.polygon[(j + 1) % l.polygon.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
-      fit[i] = Math.min(e[0], e[1] ?? e[0]) * 0.66;
+      fit[i] = Math.min(e[0], e[1] ?? e[0]) * 0.86;
       id[i] = i;
     });
     g.setAttribute("iPos", new THREE.InstancedBufferAttribute(p, 3));
@@ -203,8 +203,8 @@ function LotLabels({ lots, uniforms }: { lots: Lot[]; uniforms: { uState: { valu
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float ppm = projectionMatrix[1][1] * uViewH * 0.5 / max(0.001, -mv.z); // CSS pixels per meter at this depth
           float fit = iFit * ppm;
-          float w = clamp(fit, 27.0, 92.0) / ppm; // never smaller than readable, never bigger than the lot
-          vAlpha = smoothstep(6.0, 10.0, fit) * mix(1.0, 0.3, st.b);
+          float w = clamp(fit, 34.0, 96.0) / ppm; // never smaller than readable, never bigger than the lot
+          vAlpha = smoothstep(7.0, 12.0, fit) * mix(1.0, 0.3, st.b);
           mv.xy += position.xy * vec2(w, w * ${(CELL_H / CELL_W).toFixed(4)});
           gl_Position = projectionMatrix * mv;
           vUv = vec2((iCell.x + uv.x) / uGrid.x, 1.0 - (iCell.y + 1.0 - uv.y) / uGrid.y);
@@ -290,7 +290,7 @@ function LotAnnotations({ lots }: { lots: Lot[] }) {
       {hovered && (
         <>
           <Line points={ring(hovered, HOVER_LIFT)} color="#1b2220" lineWidth={keyboard ? 3 : 1.5} />
-          <Html position={[...centroid(hovered.polygon), 0].map((_, i, a) => (i === 0 ? a[0] : i === 1 ? hovered.elevation + THICKNESS + 3.5 : a[1])) as [number, number, number]} center style={{ pointerEvents: "none" }} zIndexRange={[3, 0]}>
+          <Html position={[centroid(hovered.polygon)[0], hovered.elevation + THICKNESS + 3.5, centroid(hovered.polygon)[1]]} center style={{ pointerEvents: "none" }} zIndexRange={[3, 0]}>
             <div className="tooltip">
               <b>LOT {hovered.lotNumber}</b>
               <span>{hovered.areaSqm.toLocaleString()} sqm · {formatPrice(hovered.price)}</span>

@@ -394,3 +394,63 @@ td.row { display: table-cell; white-space: nowrap; }
 td.row > * + * { margin-left: 6px; }
 .wrapcell { min-width: 240px; max-width: 340px; }
 td { vertical-align: middle; }
+
+/* ---------------- 3D map redesign ---------------- */
+.app { background: #efede7; }
+.canvas-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.viewctl .lbl { display: inline; }
+
+/* status legend */
+.legend { position: absolute; z-index: 3; left: max(12px, env(safe-area-inset-left, 0px)); bottom: max(14px, env(safe-area-inset-bottom, 0px)); display: flex; gap: 12px; padding: 7px 10px; font-size: 12px; font-weight: 500; color: var(--ink-2); text-transform: capitalize; }
+.legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.legend .swatch { width: 12px; height: 12px; }
+
+/* compass: a button that turns with the camera and snaps to the plan view */
+.compass { padding: 0; color: var(--ink); cursor: pointer; }
+.compass:hover:not(:disabled) { background: var(--surface); border-color: var(--line-strong); }
+.compass svg { transform: rotate(var(--cam-az, 0rad)); }
+.drawer ~ .compass { display: none; }
+
+.hint { position: absolute; z-index: 3; left: 50%; transform: translateX(-50%); bottom: calc(max(14px, env(safe-area-inset-bottom, 0px)) + 54px); padding: 7px 14px; font-size: 13px; font-weight: 500; color: var(--surface); background: var(--ink); border-color: var(--ink); white-space: nowrap; pointer-events: none; animation: toast-in .25s ease-out .6s backwards; }
+.notice { position: absolute; z-index: 6; left: 50%; transform: translateX(-50%); top: 66px; max-width: min(92vw, 520px); padding: 9px 14px; font-size: 13px; color: var(--ink); }
+
+/* model viewer: the map canvas is lifted above the dialog and clipped to its window */
+.modal-canvas { display: grid; place-items: center; background: #efede7; }
+.modal-canvas .center { padding: 0; }
+html.showroom .canvas-wrap { z-index: 51; clip-path: inset(var(--mv-t, 0px) var(--mv-r, 0px) var(--mv-b, 0px) var(--mv-l, 0px) round 4px); }
+html.showroom .modal-canvas { background: transparent; }
+html.showroom .streetname, html.showroom .placename, html.showroom .dim, html.showroom .tooltip { display: none; }
+
+.display-menu .seg { align-self: flex-start; }
+.display-menu .seg button { padding: 4px 12px; font-size: 12px; }
+.display-menu { max-height: min(74vh, 560px); overflow-y: auto; }
+
+/* bottom sheet parts, only used on phones */
+.sheet-grip, .peek-price { display: none; }
+
+@media (max-width: 720px) {
+  .viewctl .lbl { display: none; }
+  .viewctl button { padding: 9px 12px; }
+  .viewctl .icon { width: 18px; height: 18px; }
+  .legend { bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 56px); left: 50%; transform: translateX(-50%); width: max-content; gap: 10px; padding: 5px 9px; font-size: 11px; }
+  .legend .swatch { width: 10px; height: 10px; }
+  .hint { bottom: calc(max(10px, env(safe-area-inset-bottom, 0px)) + 92px); }
+  .compass { top: 122px; bottom: auto; right: 8px; }
+  .drawer ~ .legend, .drawer ~ .hint { display: none; }
+
+  /* the sheet rests as a peek and drags open */
+  .drawer { --peek: 138px; max-height: none; height: 64%; transition: height .26s cubic-bezier(.2, .8, .2, 1); touch-action: none; box-shadow: 0 -6px 24px rgba(20, 28, 25, .14); }
+  .drawer.peek { height: calc(var(--peek) + env(safe-area-inset-bottom, 0px)); }
+  .drawer.peek .drawer-body { visibility: hidden; }
+  .drawer.open .drawer-body { touch-action: pan-y; }
+  .sheet-grip { display: grid; place-items: center; height: 22px; flex: none; cursor: grab; touch-action: none; }
+  .sheet-grip span { width: 36px; height: 4px; border-radius: 2px; background: var(--line-strong); }
+  .sheet-grip:focus-visible { outline-offset: -2px; }
+  .drawer-head { padding-top: 2px; }
+  .drawer.peek .drawer-head { border-bottom: 0; cursor: pointer; }
+  .peek-price { display: inline; margin-left: auto; font-size: 17px; font-weight: 600; letter-spacing: -.01em; }
+  .drawer.open .peek-price { display: none; }
+  /* view buttons ride on top of the peeked sheet and step aside when it opens */
+  .drawer.peek ~ .viewctl { display: flex; bottom: calc(138px + env(safe-area-inset-bottom, 0px) + 10px); }
+  .drawer.open ~ .viewctl { display: none; }
+}

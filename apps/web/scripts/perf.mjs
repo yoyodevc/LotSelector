@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const here = dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
-const BASE = arg("base", "http://localhost:4173"), LABEL = arg("label", "run"), OUT = arg("out", "");
+const BASE = arg("base", "http://localhost:4173"), LABEL = arg("label", "run"), OUT = arg("out", ""), TIER = arg("tier", "");
 const seed = JSON.parse(readFileSync(resolve(here, "../public/demo/seed.json"), "utf8"));
 
 const PROFILES = [
@@ -47,7 +47,7 @@ for (const profile of PROFILES) {
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     const t0 = Date.now();
-    await page.goto(`${BASE}/map?probe=1`);
+    await page.goto(`${BASE}/map?probe=1${TIER ? `&tier=${TIER}` : ""}`);
     await page.waitForSelector(".loading.done", { timeout: 180000 });
     const interactiveMs = Date.now() - t0;
     await page.waitForFunction(() => window.__lotScene && window.__lotScene.frames > 3, null, { timeout: 60000 });

@@ -15,6 +15,7 @@ const PATHS: Record<string, string> = {
   layers: "M12 3 2 8l10 5 10-5zM2 13l10 5 10-5",
   overview: "M3 17 12 21l9-4M3 12l9 4 9-4M12 3 3 7l9 4 9-4z",
   plan: "M4 4h16v16H4zM4 12h16M12 4v16",
+  road: "M8 3 5 21M16 3l3 18M12 4v3M12 10.5v3M12 17v3",
   focus: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M12 9v6M9 12h6",
   list: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01",
   link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",

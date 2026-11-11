@@ -1,5 +1,5 @@
-// Low-precision sun and moon positions (after the Astronomical Almanac / Meeus short series).
-// Accurate to about a degree for the sun and a few degrees for the moon, which is plenty for lighting.
+// Low-precision sun position (after the Astronomical Almanac / Meeus short series).
+// Accurate to about a degree, which is plenty for lighting.
 
 /** Where the site is. Demo default: Metro Manila. */
 export const SITE = { lat: 14.5995, lon: 120.9842, tz: "Asia/Manila", label: "Manila" };
@@ -32,23 +32,6 @@ export function sunPosition(date: Date, lat = SITE.lat, lon = SITE.lon) {
   const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L));
   const dec = Math.asin(Math.sin(e) * Math.sin(L));
   return { ...horizontal(ra, dec, d, lat, lon), eclLon: L };
-}
-
-export function moonPosition(date: Date, lat = SITE.lat, lon = SITE.lon) {
-  const d = daysSinceJ2000(date);
-  const L = norm360(218.316 + 13.176396 * d);
-  const M = norm360(134.963 + 13.064993 * d) * rad;
-  const F = norm360(93.272 + 13.22935 * d) * rad;
-  const lam = (L + 6.289 * Math.sin(M)) * rad; // ecliptic longitude
-  const beta = 5.128 * Math.sin(F) * rad; // ecliptic latitude
-  const e = 23.4397 * rad;
-  const ra = Math.atan2(Math.sin(lam) * Math.cos(e) - Math.tan(beta) * Math.sin(e), Math.cos(lam));
-  const dec = Math.asin(Math.sin(beta) * Math.cos(e) + Math.cos(beta) * Math.sin(e) * Math.sin(lam));
-  const sun = sunPosition(date, lat, lon);
-  // elongation from the sun gives the illuminated fraction (0 new, 1 full)
-  const elong = Math.acos(Math.cos(beta) * Math.cos(lam - sun.eclLon));
-  const illum = (1 - Math.cos(elong)) / 2;
-  return { ...horizontal(ra, dec, d, lat, lon), illum };
 }
 
 /** Scene direction for a sky position. Scene axes: x east, y up, z south. */
