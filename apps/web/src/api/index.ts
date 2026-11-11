@@ -61,8 +61,19 @@ export interface LotDetail extends Lot {
 
 export class ApiError extends Error {}
 
+/** True on the Netlify build: no server, everything runs on seed data in the browser. */
+export const STATIC_DEMO = import.meta.env.VITE_STATIC === "1";
+
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
+  if (STATIC_DEMO) {
+    const { demoApi } = await import("./demo");
+    try {
+      return (await demoApi(path, (rest.method ?? "GET").toUpperCase(), json, rest.body instanceof FormData ? rest.body : null)) as T;
+    } catch (e: any) {
+      throw new ApiError(e.message || "Request failed");
+    }
+  }
   const res = await fetch(path, {
     credentials: "include",
     ...rest,

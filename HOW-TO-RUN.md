@@ -135,3 +135,13 @@ Run these from `C:\Users\PC\LotSelector`:
 | `npm test` | Runs the smoke tests (the API must be running) |
 
 To run it as one server (for a real deployment), see the "Run in production" section of `README.md`.
+
+## Netlify (no MySQL) branch
+
+This branch deploys as a static site. There is no database and no Express server: the web app reads
+`apps/web/public/demo/seed.json` and keeps any admin edits in the visitor's browser (localStorage).
+Admin login in demo mode: `admin@lots.local` / `admin123`.
+
+- Netlify settings come from `netlify.toml` (build `npm install && npm run build`, publish `apps/web/dist`, `VITE_STATIC=1`).
+- To regenerate the seed data: `npm run export-static -w apps/api`.
+- Edits are per browser and are not shared. For real shared admin editing you need a hosted DB plus API (for example Netlify Functions with Turso or Supabase).

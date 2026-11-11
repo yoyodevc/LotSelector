@@ -1,0 +1,19 @@
+# Static deploy: no MySQL, no Express. The app runs on seed data and keeps edits in the browser.
+[build]
+  base = "."
+  command = "npm install && npm run build"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  VITE_STATIC = "1"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/uploads/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
