@@ -61,8 +61,19 @@ export interface LotDetail extends Lot {
 
 export class ApiError extends Error {}
 
+// Static hosting (Netlify): no server and no MySQL, so the API runs in the browser. See ./demo.ts.
+export const DEMO = import.meta.env.VITE_DEMO === "true";
+
 export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
+  if (DEMO) {
+    const { demoApi } = await import("./demo");
+    try {
+      return (await demoApi(path, (init.method ?? "GET").toUpperCase(), json !== undefined ? json : rest.body)) as T;
+    } catch (e: any) {
+      throw new ApiError(e?.message || "Request failed");
+    }
+  }
   const res = await fetch(path, {
     credentials: "include",
     ...rest,

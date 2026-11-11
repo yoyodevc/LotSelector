@@ -1,0 +1,20 @@
+# Static deploy: no server, no MySQL. The API runs inside the browser (apps/web/src/api/demo.ts)
+# and starts from apps/web/public/demo/seed.json. Changes live in each visitor's own browser.
+[build]
+  command = "npm run build"
+  publish = "apps/web/dist"
+
+[build.environment]
+  NODE_VERSION = "20"
+  VITE_DEMO = "true"
+
+# single-page app: send unknown paths (/map, /admin) to index.html; real files (models, seed.json) win
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/uploads/*"
+  [headers.values]
+    Cache-Control = "public, max-age=604800"
