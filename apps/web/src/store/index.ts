@@ -31,58 +31,90 @@ export function lotMatches(lot: Lot, f: Filters): boolean {
 }
 
 export interface Layers {
-  context: boolean; // neighbouring buildings
+  houses: boolean; // houses on sold and reserved lots
   trees: boolean;
   grass: boolean;
-  labels: boolean; // lot numbers painted on the lots
+  labels: boolean; // lot numbers and street names
 }
 
-export type ViewPreset = "overview" | "top" | "lot";
+export type ViewPreset = "overview" | "top" | "lot" | "street";
+
+/** Which house stands on the selected lot: the lot's default, none, or a model the buyer picked. */
+export type Preview = "auto" | "none" | number;
+
+/** Rendering quality: 0 saves battery (no shadows), 1 is the phone default, 2 adds ambient occlusion and grass. */
+export type Tier = 0 | 1 | 2;
+
+export interface ModelLoad { loaded: number; total: number; done: boolean; error?: string; warnings?: string[] }
 
 interface State {
   selectedId: number | null;
   hoveredId: number | null;
-  previewModelId: number | null; // house model shown on the selected lot
-  modalModelId: number | null; // house model shown in the modal viewer
+  /** lot reached with the keyboard (Tab on the map); drawn like hover */
+  focusId: number | null;
+  preview: Preview;
+  modalModelId: number | null; // house model shown in the model viewer
   filters: Filters;
   layers: Layers;
   /** bumped every time a preset is requested, so the same preset can be asked for twice */
   view: { preset: ViewPreset; n: number };
   mode: "map" | "list";
-  /** live = follow the real clock at the site; otherwise show today at a fixed local hour */
-  time: { live: boolean; hour: number };
+  /** local hour at the site that the lighting shows */
+  hour: number;
+  tier: Tier;
+  /** download progress of each house model file, by URL */
+  modelLoads: Record<string, ModelLoad>;
+  /** the first frame of the site has been drawn */
+  sceneReady: boolean;
+  /** why the map fell back to the list, shown above it */
+  notice: string;
   select: (id: number | null) => void;
   hover: (id: number | null) => void;
-  setPreviewModel: (id: number | null) => void;
+  setFocus: (id: number | null) => void;
+  setPreview: (p: Preview) => void;
   setModalModel: (id: number | null) => void;
   setFilters: (f: Partial<Filters>) => void;
   resetFilters: () => void;
   toggleLayer: (k: keyof Layers) => void;
   requestView: (preset: ViewPreset) => void;
   setMode: (m: "map" | "list") => void;
-  setTime: (t: Partial<{ live: boolean; hour: number }>) => void;
+  setHour: (h: number) => void;
+  setTier: (t: Tier) => void;
+  setModelLoad: (url: string, l: ModelLoad) => void;
+  setSceneReady: (b: boolean) => void;
+  setNotice: (s: string) => void;
 }
 
 export const useStore = create<State>((set) => ({
   selectedId: null,
   hoveredId: null,
-  previewModelId: null,
+  focusId: null,
+  preview: "auto",
   modalModelId: null,
   filters: defaultFilters,
-  layers: { context: true, trees: true, grass: true, labels: true },
+  layers: { houses: true, trees: true, grass: true, labels: true },
   view: { preset: "overview", n: 0 },
   mode: "map",
-  time: { live: true, hour: 10 },
-  select: (id) => set((s) => (s.selectedId === id ? s : { selectedId: id, previewModelId: null })),
-  hover: (id) => set({ hoveredId: id }),
-  setPreviewModel: (id) => set({ previewModelId: id }),
+  hour: 10,
+  tier: 1,
+  modelLoads: {},
+  sceneReady: false,
+  notice: "",
+  select: (id) => set((s) => (s.selectedId === id ? s : { selectedId: id, preview: "auto" })),
+  hover: (id) => set((s) => (s.hoveredId === id ? s : { hoveredId: id })),
+  setFocus: (id) => set({ focusId: id }),
+  setPreview: (preview) => set({ preview }),
   setModalModel: (id) => set({ modalModelId: id }),
   setFilters: (f) => set((s) => ({ filters: { ...s.filters, ...f } })),
   resetFilters: () => set({ filters: defaultFilters }),
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
   requestView: (preset) => set((s) => ({ view: { preset, n: s.view.n + 1 } })),
   setMode: (mode) => set({ mode }),
-  setTime: (t) => set((s) => ({ time: { ...s.time, ...t } })),
+  setHour: (hour) => set({ hour }),
+  setTier: (tier) => set({ tier }),
+  setModelLoad: (url, l) => set((s) => ({ modelLoads: { ...s.modelLoads, [url]: l } })),
+  setSceneReady: (sceneReady) => set({ sceneReady }),
+  setNotice: (notice) => set({ notice }),
 }));
 
 /** Frontage is the first edge (the one on the road, as in the seeded and drawn lots);

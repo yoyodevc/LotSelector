@@ -14,6 +14,7 @@ import { makeBuiltMask } from "./geo";
 import { SkySystem } from "./SkySystem";
 import { EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
+import { PerfProbe, PROBE } from "./PerfProbe";
 
 // contact shadows (ambient occlusion) under trees, eaves and between lots; skipped on small screens to save battery
 const HIGH_QUALITY = typeof window !== "undefined" && window.innerWidth >= 720 && (navigator.hardwareConcurrency ?? 4) >= 4;
@@ -96,6 +97,7 @@ export function SiteScene({ project, models }: { project: Project; models: HM[] 
         />
       )}
       <CameraRig focus={focus} overview={overview} />
+      {PROBE && <PerfProbe />}
       {HIGH_QUALITY && (
         <EffectComposer multisampling={0}>
           <N8AO aoRadius={3} distanceFalloff={1.2} intensity={2.2} quality="medium" halfRes />

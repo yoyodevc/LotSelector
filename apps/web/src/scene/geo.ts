@@ -86,3 +86,35 @@ export function makeBuiltMask(project: Project) {
   };
 }
 export type BuiltMask = ReturnType<typeof makeBuiltMask>;
+
+/** Vertex average of a polygon. Good enough as a centre for the convex lots this app draws. */
+export function centroid(poly: number[][]): [number, number] {
+  const n = poly.length;
+  return [poly.reduce((s, p) => s + p[0], 0) / n, poly.reduce((s, p) => s + p[1], 0) / n];
+}
+
+export function polyRadius(poly: number[][]) {
+  const xs = poly.map((p) => p[0]), zs = poly.map((p) => p[1]);
+  return Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2;
+}
+
+/** Distance from a point to the segment a-b. */
+export function distToSegment(x: number, z: number, a: number[], b: number[]) {
+  const dx = b[0] - a[0], dz = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz || 1e-9)));
+  return Math.hypot(x - (a[0] + dx * t), z - (a[1] + dz * t));
+}
+
+/** Distance from a point to the nearest edge of a polygon. */
+export function distToEdges(x: number, z: number, poly: number[][]) {
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) d = Math.min(d, distToSegment(x, z, poly[i], poly[(i + 1) % poly.length]));
+  return d;
+}
+
+/** Which way a house on this lot faces: toward the middle of the frontage (the first polygon edge). Radians about +y, 0 = +z. */
+export function lotFacing(poly: number[][]) {
+  const [a, b] = poly;
+  const [cx, cz] = centroid(poly);
+  return Math.atan2((a[0] + b[0]) / 2 - cx, (a[1] + b[1]) / 2 - cz);
+}
