@@ -10,11 +10,12 @@ import { ViewControls } from "./components/ViewControls";
 import { LotList } from "./components/LotList";
 import { ModelPreviewModal } from "./components/ModelPreviewModal";
 import { useProgress } from "@react-three/drei";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 function hasWebGL() {
   try {
-    const c = document.createElement("canvas");
-    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+    // three.js r163+ only renders with WebGL 2; a WebGL 1-only browser would get an empty map
+    return !!document.createElement("canvas").getContext("webgl2");
   } catch {
     return false;
   }
@@ -29,7 +30,9 @@ export function Viewer() {
   const selId = useStore((s) => s.selectedId);
   const mode = useStore((s) => s.mode);
   const synced = useRef(false);
-  const webgl = useMemo(hasWebGL, []);
+  const webglSupported = useMemo(hasWebGL, []);
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const webgl = webglSupported && !sceneFailed;
 
   const projectParam = params.get("project");
   useEffect(() => {
@@ -145,7 +148,9 @@ export function Viewer() {
     <div className="app">
       {webgl && (
         <div className="canvas-wrap" aria-hidden={mode === "list"}>
-          <SiteScene project={project} models={models} />
+          <ErrorBoundary fallback={null} onError={() => setSceneFailed(true)}>
+            <SiteScene project={project} models={models} onFail={() => setSceneFailed(true)} />
+          </ErrorBoundary>
         </div>
       )}
       <header className="brandbar">
@@ -170,7 +175,11 @@ export function Viewer() {
 
       <FindPanel lots={lots} />
       {mode === "list" && <LotList blocks={project.blocks} />}
-      {!webgl && <p className="muted" style={{ position: "absolute", bottom: 12, left: 16 }}>3D view is not supported on this device, so lots are shown as a list.</p>}
+      {!webgl && (
+        <p className="muted" style={{ position: "absolute", bottom: 12, left: 16 }}>
+          {sceneFailed ? "The 3D map could not run on this device, so lots are shown as a list." : "The 3D map needs WebGL, which this browser has turned off or does not support, so lots are shown as a list. Try Chrome, or turn WebGL on in this browser's settings."}
+        </p>
+      )}
       <LotDrawer />
       {webgl && (
         <div className={`loading ${sceneReady ? "done" : ""}`} aria-hidden={sceneReady}>

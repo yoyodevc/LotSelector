@@ -75,6 +75,8 @@ function LotMeshInner({ lot }: { lot: Lot }) {
   const hovered = useStore((s) => s.hoveredId === lot.id);
   const matches = useStore((s) => lotMatches(lot, s.filters));
   const labels = useStore((s) => s.layers.labels);
+  // HTML labels always draw over the 3D canvas, so hide the measurement tags while a house sits on the lot
+  const houseOn = useStore((s) => s.selectedId === lot.id && s.previewModelId != null);
   const [fontOk, setFontOk] = useState(false);
   useEffect(() => { waitForFont().then(() => setFontOk(true)); }, []);
 
@@ -177,9 +179,11 @@ function LotMeshInner({ lot }: { lot: Lot }) {
           <group key={i}>
             <Line points={d.pts} color="#1b2220" lineWidth={1.2} />
             {d.ticks.map((t, j) => <Line key={j} points={t} color="#1b2220" lineWidth={1.2} />)}
-            <Html position={d.label} center zIndexRange={[3, 0]} style={{ pointerEvents: "none" }}>
-              <div className="dim">{d.text}</div>
-            </Html>
+            {!houseOn && (
+              <Html position={d.label} center zIndexRange={[3, 0]} style={{ pointerEvents: "none" }}>
+                <div className="dim">{d.text}</div>
+              </Html>
+            )}
           </group>
         ))}
       {hovered && !selected && (

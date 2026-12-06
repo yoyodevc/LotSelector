@@ -4,6 +4,7 @@ import { Sky, Stars } from "@react-three/drei";
 import * as THREE from "three";
 import { useStore } from "../store";
 import { moonPosition, siteTime, skyDir, sunPosition } from "./celestial";
+import { LOW_POWER } from "./quality";
 
 const deg = Math.PI / 180;
 const smooth = (a: number, b: number, x: number) => {
@@ -93,7 +94,7 @@ export function SkySystem({ center, radius }: { center: { x: number; z: number }
         intensity={s.lightI}
         color={s.lightColor}
         castShadow
-        shadow-mapSize={[4096, 4096]}
+        shadow-mapSize={LOW_POWER ? [2048, 2048] : [4096, 4096]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
         shadow-camera-left={-r * 1.6}
@@ -113,7 +114,7 @@ export function SkySystem({ center, radius }: { center: { x: number; z: number }
         />
       </group>
       <group visible={warm || s.showStars}>
-        <Stars radius={2700} depth={250} count={6000} factor={10} saturation={0} fade speed={0} />
+        <Stars radius={2700} depth={250} count={LOW_POWER ? 3000 : 6000} factor={10} saturation={0} fade speed={0} />
       </group>
       <Moon dir={s.moonDir} sunDir={s.sunDir} day={s.day} warm={warm} />
       <Clouds center={center} radius={r} tint={s.cloudTint} opacity={s.cloudOpacity} />

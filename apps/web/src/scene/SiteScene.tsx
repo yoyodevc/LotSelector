@@ -14,14 +14,12 @@ import { makeBuiltMask } from "./geo";
 import { SkySystem } from "./SkySystem";
 import { EffectComposer, N8AO, SMAA, ToneMapping } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
-
-// contact shadows (ambient occlusion) under trees, eaves and between lots; skipped on small screens to save battery
-const HIGH_QUALITY = typeof window !== "undefined" && window.innerWidth >= 720 && (navigator.hardwareConcurrency ?? 4) >= 4;
+import { HIGH_QUALITY, LOW_POWER } from "./quality";
 
 // fog starts as the daytime horizon; SkySystem retints it with the time of day
 const HORIZON = "#dde6ea";
 
-export function SiteScene({ project, models }: { project: Project; models: HM[] }) {
+export function SiteScene({ project, models, onFail }: { project: Project; models: HM[]; onFail?: () => void }) {
   const lots = useMemo(() => project.blocks.flatMap((b) => b.lots), [project]);
   const selectedId = useStore((s) => s.selectedId);
   const previewModelId = useStore((s) => s.previewModelId);
@@ -64,10 +62,22 @@ export function SiteScene({ project, models }: { project: Project; models: HM[] 
   return (
     <Canvas
       shadows="soft"
-      dpr={[1, 2]}
+      dpr={LOW_POWER ? [1, 1.5] : [1, 2]}
       resize={{ scroll: false, debounce: 0 }}
       camera={{ fov: 40, near: 3, far: 5000 }}
-      gl={{ antialias: true, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      gl={{ antialias: true, powerPreference: "high-performance", toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05 }}
+      onCreated={({ gl }) => {
+        // If the GPU drops the context (common on Android when memory runs short) and it does not come back,
+        // tell the page so it can fall back to the list instead of showing an empty map.
+        const canvas = gl.domElement;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        canvas.addEventListener("webglcontextlost", (e) => {
+          e.preventDefault();
+          console.warn("[LotSelector] WebGL context lost");
+          timer = setTimeout(() => onFail?.(), 3000);
+        });
+        canvas.addEventListener("webglcontextrestored", () => clearTimeout(timer));
+      }}
       onPointerMissed={() => useStore.getState().select(null)}
     >
       <fog attach="fog" args={[HORIZON, r * 4.5, r * 11]} />
