@@ -37,7 +37,8 @@ export function fbm(x: number, z: number, oct = 5) {
 export const MARGIN = 38; // the land extends this far beyond the lots
 const FLAT = 12; // graded pad around the lots
 const RELIEF = 4; // highest the surrounding ground rises, in meters
-export const BASE_Y = -3.2; // underside of the site model
+export const BASE_Y = -3.2; // lowest the ground goes
+const FAR_START = 60; // where the surrounding country starts to roll
 
 /**
  * Finished ground level from the lots' elevation field: each lot is flat at its own elevation and the
@@ -84,7 +85,13 @@ export function makeGround(lots: Lot[], b: SiteBounds) {
     if (d <= 0) return g;
     const base = fbm(x * 0.012 + 3.1, z * 0.012 - 7.7, 4);
     const detail = fbm(x * 0.06, z * 0.06, 2) * 0.12;
-    return g + smooth(0, MARGIN - FLAT, d) * RELIEF * (Math.pow(base, 1.5) + detail);
+    const near = smooth(0, MARGIN - FLAT, d) * RELIEF * (Math.pow(base, 1.5) + detail);
+    if (d < FAR_START) return g + near;
+    // past the site the land keeps going: rolling country, then hills that close the horizon
+    const roll = fbm(x * 0.004 - 5.3, z * 0.004 + 2.9, 4);
+    const ridge = 1 - Math.abs(fbm(x * 0.0022 + 8, z * 0.0022 - 3, 4) * 2 - 1);
+    const far = smooth(FAR_START, FAR_START + 260, d) * 26 * Math.pow(roll, 1.4) + smooth(380, 1400, d) * 95 * Math.pow(ridge, 2.6);
+    return g + near + far;
   };
   /** True on the land, false past the rounded edge of the site model. */
   const inside = (x: number, z: number, inset = 0) => {

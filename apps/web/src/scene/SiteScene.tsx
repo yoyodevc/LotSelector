@@ -15,6 +15,7 @@ import { makeGround } from "./ground";
 import { DaylightRig, ShadowKeeper, daylightAt } from "./Daylight";
 import { initialTier, makeGovernor, tierSettings } from "./quality";
 import { PerfProbe, PROBE } from "./PerfProbe";
+import { setNight } from "./glow";
 
 const Effects = lazy(() => import("./Effects"));
 const TIER_FORCED = typeof location !== "undefined" && /[?&]tier=[012]/.test(location.search);
@@ -52,6 +53,25 @@ function Governor() {
     if (next !== s.tier) s.setTier(next);
   }), []);
   useFrame(() => tick(performance.now()));
+  return null;
+}
+
+/** Eases the hour toward the one a sky button asked for, so the sun travels and the lights fade in. */
+function HourTween() {
+  const invalidate = useThree((s) => s.invalidate);
+  const goal = useStore((s) => s.hourGoal);
+  const reduced = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
+  useEffect(() => { if (goal != null) invalidate(); }, [goal, invalidate]);
+  useFrame((_, dt) => {
+    const s = useStore.getState();
+    if (s.hourGoal == null) return;
+    const d = s.hourGoal - s.hour;
+    if (reduced || Math.abs(d) < 0.02) { useStore.setState({ hour: s.hourGoal, hourGoal: null }); invalidate(); return; }
+    // about a second and a half whatever the distance, with a soft landing
+    const step = Math.sign(d) * Math.max(Math.abs(d) * (1 - Math.pow(0.02, Math.min(dt, 0.05))), 0.01);
+    useStore.setState({ hour: s.hour + step });
+    invalidate();
+  });
   return null;
 }
 
@@ -95,6 +115,8 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   const lamps = useMemo(() => streetLampSpots(project.roads ?? [], streetTrees), [project, streetTrees]);
   const hasRoads = !!project.roads?.length;
   const light = useMemo(() => daylightAt(hour), [hour]);
+  const invalidate = useThree((st) => st.invalidate);
+  useEffect(() => { setNight(light.night); invalidate(); }, [light.night, invalidate]);
 
   const selected = lots.find((l) => l.id === selectedId) ?? null;
   const focus = useMemo(() => {
@@ -141,8 +163,8 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
 
   return (
     <>
-      <fog attach="fog" args={["#efede7", r * 5, r * 16]} />
-      <DaylightRig light={light} center={overview} radius={r} shadows={q.shadows} shadowMap={q.shadowMap} />
+      <fog attach="fog" args={[light.horizon, r * 3, r * 12]} />
+      <DaylightRig light={light} center={overview} radius={r} shadows={q.shadows} shadowMap={q.shadowMap} clouds={q.clouds} />
       {/* image-based light built locally from soft panels; no HDR file is downloaded */}
       <Environment resolution={64} frames={1}>
         <Lightformer intensity={1.4} color="#ffffff" position={[0, 6, -8]} scale={[18, 6, 1]} />
@@ -152,7 +174,7 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
       </Environment>
 
       <group visible={!showroom}>
-        <Terrain ground={ground} built={built} streetTrees={streetTrees} tableColor={light.horizon} detail={tier === 0 ? 56 : 88} grass={q.grass} trees={q.trees} />
+        <Terrain ground={ground} built={built} streetTrees={streetTrees} detail={tier === 0 ? 56 : 88} grass={q.grass} trees={q.trees} />
         {hasRoads ? <Streets roads={project.roads!} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
         {hasRoads && <StreetLamps spots={lamps} heightAt={ground.heightAt} night={light.night} />}
         <Lots lots={lots} pickBoxes={pickBoxes} />
@@ -175,7 +197,8 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
       <SizeSync />
       {!TIER_FORCED && <Governor />}
       <ReadySignal when={assetsReady} />
-      {q.effects && <Suspense fallback={null}><Effects /></Suspense>}
+      <HourTween />
+      {q.effects && <Suspense fallback={null}><Effects night={light.night} /></Suspense>}
       {PROBE && <PerfProbe />}
     </>
   );
@@ -197,7 +220,7 @@ export function SiteScene({ project, models, onFail }: { project: Project; model
       shadows="soft"
       dpr={tierSettings(tier).dpr}
       resize={{ scroll: false, debounce: 0 }}
-      camera={{ fov: 40, near: 3, far: 9000 }}
+      camera={{ fov: 42, near: 3, far: 9000 }}
       gl={{ antialias: first < 2, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
       // Pointer position is read from the canvas box at the moment of the event, never from a cached size,
       // so taps land on the right lot straight after a rotation or a browser bar sliding away.

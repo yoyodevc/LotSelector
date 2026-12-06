@@ -1,10 +1,11 @@
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Amenity, Road } from "../api";
 import { smoothLine, normals, type P } from "./geo";
 import { useStore } from "../store";
+import { SKY } from "./glow";
 
 type H = (x: number, z: number) => number;
 
@@ -106,6 +107,73 @@ function roadParts(road: Road, h: H) {
   return { walk, curb, asphalt, paint, ring, island, label: [label[0], h(label[0], label[1]) + 0.4, label[1]] as [number, number, number] };
 }
 
+const WATER_VERT = /* glsl */ `
+  varying vec3 vWorld;
+  #include <fog_pars_vertex>
+  void main() {
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vec4 mvPosition = viewMatrix * wp;
+    gl_Position = projectionMatrix * mvPosition;
+    #include <fog_vertex>
+  }`;
+const WATER_FRAG = /* glsl */ `
+  uniform vec3 uHorizon; uniform vec3 uZenith; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform float uNight;
+  varying vec3 vWorld;
+  #include <fog_pars_fragment>
+  float wh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(wh(i), wh(i + vec2(1, 0)), f.x), mix(wh(i + vec2(0, 1)), wh(i + vec2(1, 1)), f.x), f.y); }
+  void main() {
+    // still water with a light breeze: the normal is tilted by two layers of noise
+    vec2 p = vWorld.xz;
+    float e = 0.15;
+    float n0 = wn(p * 0.9) + 0.5 * wn(p * 2.7 + 7.0);
+    float nx = wn((p + vec2(e, 0.0)) * 0.9) + 0.5 * wn((p + vec2(e, 0.0)) * 2.7 + 7.0);
+    float nz = wn((p + vec2(0.0, e)) * 0.9) + 0.5 * wn((p + vec2(0.0, e)) * 2.7 + 7.0);
+    vec3 n = normalize(vec3(-(nx - n0) / e * 0.08, 1.0, -(nz - n0) / e * 0.08));
+    vec3 v = normalize(vWorld - cameraPosition);
+    vec3 r = reflect(v, n);
+    vec3 sky = mix(uHorizon, uZenith, pow(smoothstep(0.0, 0.6, max(r.y, 0.0)), 0.7));
+    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
+    vec3 deep = mix(vec3(0.04, 0.16, 0.17), vec3(0.01, 0.03, 0.06), uNight);
+    vec3 col = mix(deep, sky, clamp(fres * 1.35, 0.0, 1.0));
+    float glint = pow(max(dot(r, normalize(uSunDir)), 0.0), 380.0) * smoothstep(-0.05, 0.05, uSunDir.y);
+    col += uSunColor * glint * 6.0;
+    gl_FragColor = vec4(col, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+    #include <fog_fragment>
+  }`;
+
+/** A pond in the middle of the park that mirrors the sky: blue by day, gold at sunset, ink at night. */
+function Pond({ polygon, h }: { polygon: P[]; h: H }) {
+  const { water, bank } = useMemo(() => {
+    const cx = polygon.reduce((t, p) => t + p[0], 0) / polygon.length;
+    const cz = polygon.reduce((t, p) => t + p[1], 0) / polygon.length;
+    const shape = (k: number) => {
+      const s = new THREE.Shape();
+      const pts = smoothLine([...polygon.map(([x, z]) => [cx + (x - cx) * k * 0.95, cz + (z - cz) * k * 0.8] as P), [cx + (polygon[0][0] - cx) * k * 0.95, cz + (polygon[0][1] - cz) * k * 0.8]], 2);
+      pts.forEach(([x, z], i) => (i ? s.lineTo(x, -z) : s.moveTo(x, -z)));
+      const g = new THREE.ShapeGeometry(s, 4);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    };
+    const y = h(cx, cz);
+    const water = shape(0.36); water.translate(0, y + 0.16, 0);
+    const bank = shape(0.42); bank.translate(0, y + 0.13, 0);
+    return { water, bank };
+  }, [polygon, h]);
+  const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { ...SKY, ...THREE.UniformsLib.fog }, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, fog: true }), []);
+  useEffect(() => () => { water.dispose(); bank.dispose(); material.dispose(); }, [water, bank, material]);
+  return (
+    <group>
+      <mesh geometry={bank} receiveShadow><meshStandardMaterial color="#cbbd98" roughness={1} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} /></mesh>
+      <mesh geometry={water} material={material} />
+    </group>
+  );
+}
+
 function Park({ amenity, h }: { amenity: Amenity; h: H }) {
   const showLabels = useStore((s) => s.layers.labels);
   const { lawn, path, label } = useMemo(() => {
@@ -128,6 +196,7 @@ function Park({ amenity, h }: { amenity: Amenity; h: H }) {
     <group>
       <mesh geometry={lawn} receiveShadow><meshStandardMaterial color="#8db866" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>
       <mesh geometry={path} receiveShadow><meshStandardMaterial color="#d8cdb2" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
+      {amenity.type === "park" && <Pond polygon={amenity.polygon as P[]} h={h} />}
       {showLabels && (
         <Html position={label} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
           <div className="placename">{amenity.name}</div>

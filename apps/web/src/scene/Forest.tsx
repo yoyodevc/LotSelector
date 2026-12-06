@@ -30,7 +30,7 @@ function Instances({ geometry, material, spots, castShadow = true }: { geometry:
 }
 
 /** Every tree and shrub in the scene: three broadleaf variants, two palm variants, shrubs. Still, so the map only redraws when something changes. */
-export function Forest({ spots, visible }: { spots: TreeSpot[]; visible: boolean }) {
+export function Forest({ spots, visible, shadows = true }: { spots: TreeSpot[]; visible: boolean; shadows?: boolean }) {
   const assets = useMemo(() => {
     const leafy = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     const frond = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide });
@@ -54,11 +54,11 @@ export function Forest({ spots, visible }: { spots: TreeSpot[]; visible: boolean
 
   return (
     <group visible={visible}>
-      {groups.broad.map((g, i) => <Instances key={`b${i}`} geometry={assets.broad[i]} material={assets.leafy} spots={g} />)}
+      {groups.broad.map((g, i) => <Instances key={`b${i}`} geometry={assets.broad[i]} material={assets.leafy} spots={g} castShadow={shadows} />)}
       {groups.palm.map((g, i) => (
         <group key={`p${i}`}>
-          <Instances geometry={assets.palmTrunk[i]} material={assets.trunk} spots={g} />
-          <Instances geometry={assets.palmFronds[i]} material={assets.frond} spots={g} />
+          <Instances geometry={assets.palmTrunk[i]} material={assets.trunk} spots={g} castShadow={shadows} />
+          <Instances geometry={assets.palmFronds[i]} material={assets.frond} spots={g} castShadow={shadows} />
         </group>
       ))}
       {groups.shrub.map((g, i) => <Instances key={`s${i}`} geometry={assets.shrub[i]} material={assets.bush} spots={g} castShadow={false} />)}

@@ -9,6 +9,7 @@ import type { Lot, Road } from "../api";
 import { useStore } from "../store";
 import { centroid, smoothLine } from "./geo";
 import type { SiteBounds } from "./ground";
+import { daylightAt } from "./Daylight";
 
 interface Props {
   focus: { x: number; y: number; z: number; radius: number } | null;
@@ -63,6 +64,8 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
   const saved = useRef<Goal | null>(null);
   const maxDistance = useRef(overview.radius * 5);
+  /** the opening camera sweep: eased in spherical coordinates around the site, so it arcs instead of cutting across */
+  const intro = useRef<{ from: THREE.Spherical; to: THREE.Spherical; target: THREE.Vector3; t0: number; dur: number } | null>(null);
 
   /** Tangents of the half angles of the free area, as seen from the (shifted) optical centre. */
   const halfTans = () => {
@@ -105,8 +108,10 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     // look along the short side of the site when the free area is tall (phones), along the long side otherwise
     const wide = bounds.maxX - bounds.minX >= bounds.maxZ - bounds.minZ;
     const portrait = free.current.h > free.current.w * 1.15;
-    const dir = (wide !== portrait ? new THREE.Vector3(0.32, 0.95, 1) : new THREE.Vector3(1, 0.95, 0.32)).normalize();
-    const d = fitPoints(corners, target, dir, 0.88);
+    // a low, cinematic angle that shows the horizon on wide screens; steeper on phones so the site fills the height
+    const up = portrait ? 0.95 : 0.46;
+    const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, 0.32)).normalize();
+    const d = fitPoints(corners, target, dir, portrait ? 0.88 : 0.94);
     maxDistance.current = Math.max(d * 1.5, 160);
     return { target, pos: target.clone().addScaledVector(dir, d) };
   };
@@ -177,8 +182,14 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     free.current = freeRect(gl.domElement);
     const g = overviewGoal();
     if (!ready && !reduced && useStore.getState().selectedId == null) {
-      const far = g.pos.clone().sub(g.target).multiplyScalar(1.45).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.22).add(g.target);
-      cam.position.copy(far);
+      // the opening shot starts high and well round to one side, then sweeps in (see the intro in useFrame)
+      const sph = new THREE.Spherical().setFromVector3(g.pos.clone().sub(g.target));
+      // a drone take-off: low over the fields with the sun and the sky ahead, then it climbs and turns onto the site
+      const sun = daylightAt(useStore.getState().hour).sunDir;
+      sph.radius *= 1.9;
+      sph.phi = 1.4;
+      sph.theta = Math.atan2(-sun.x, -sun.z) + 0.35; // camera on the far side of the site from the sun, looking toward it
+      cam.position.setFromSpherical(sph).add(g.target);
     } else cam.position.copy(g.pos);
     controls.current.target.copy(g.target);
     controls.current.update();
@@ -190,7 +201,15 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     started.current = true;
     if (showroom) return;
     free.current = freeRect(gl.domElement);
-    fly(focus ? lotGoal(false) : overviewGoal());
+    const g = focus ? lotGoal(false) : overviewGoal();
+    if (reduced || focus) { fly(g); return; }
+    const from = new THREE.Spherical().setFromVector3(cam.position.clone().sub(g.target));
+    const to = new THREE.Spherical().setFromVector3(g.pos.clone().sub(g.target));
+    // turn the short way round
+    while (from.theta - to.theta > Math.PI) from.theta -= Math.PI * 2;
+    while (to.theta - from.theta > Math.PI) from.theta += Math.PI * 2;
+    intro.current = { from, to, target: g.target, t0: -1, dur: 3.4 };
+    invalidate();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // selection changes: fly to the lot. Clearing the selection leaves the camera where the buyer put it.
@@ -321,6 +340,25 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       if (o.x !== o.tx || o.y !== o.ty) invalidate();
     }
     if (showroom) { if (c.autoRotate) invalidate(); return; }
+    const it = intro.current;
+    if (it) {
+      // time runs with the frames, capped per frame, so a hitch (a shader compiling) pauses the move instead of skipping it
+      it.t0 = it.t0 < 0 ? 0 : it.t0 + Math.min(dt, 1 / 30);
+      const t = Math.min(1, it.t0 / it.dur);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in and out
+      const sph = new THREE.Spherical(
+        THREE.MathUtils.lerp(it.from.radius, it.to.radius, 1 - Math.pow(1 - t, 2.2)),
+        THREE.MathUtils.lerp(it.from.phi, it.to.phi, e),
+        THREE.MathUtils.lerp(it.from.theta, it.to.theta, e),
+      );
+      c.maxDistance = Math.max(maxDistance.current, sph.radius + 1);
+      c.target.copy(it.target);
+      cam.position.setFromSpherical(sph).add(it.target);
+      c.update();
+      if (t >= 1) intro.current = null;
+      invalidate();
+      return;
+    }
     c.maxDistance = maxDistance.current;
     const g = goal.current;
     if (!g) return;
@@ -362,7 +400,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       maxDistance={overview.radius * 5}
       screenSpacePanning={false}
       zoomToCursor
-      onStart={() => { goal.current = null; }}
+      onStart={() => { goal.current = null; intro.current = null; }}
       onChange={guard}
     />
   );

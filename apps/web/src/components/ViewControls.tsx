@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useStore, type Layers, type Tier } from "../store";
+import { useStore, SKY_PRESETS, type Layers, type Tier } from "../store";
 import { Icon } from "./Icon";
 import { SITE, fmtSiteTime, siteTime, sunPosition, sunTimes } from "../scene/celestial";
 
@@ -69,7 +69,7 @@ function TimePanel({ hour }: { hour: number }) {
   const setHour = useStore.getState().setHour;
   const { rise, set } = sunTimes();
   const sunAlt = (sunPosition(siteTime(hour)).alt * 180) / Math.PI;
-  const sky = sunAlt > 6 ? "Daylight" : sunAlt > -0.8 ? "Golden hour" : "Dusk";
+  const sky = sunAlt > 12 ? "Daylight" : sunAlt > -0.8 ? "Golden hour" : sunAlt > -7 ? "Dusk" : "Night";
   const fmtHour = (h: number) => {
     const hh = Math.floor(h) % 24, mm = Math.round((h - Math.floor(h)) * 60);
     return new Date(2000, 0, 1, hh, mm).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
@@ -82,9 +82,26 @@ function TimePanel({ hour }: { hour: number }) {
           <output className="mono">{fmtHour(hour)}</output>
           <span className="muted" style={{ fontSize: 12 }}>{sky}</span>
         </div>
-        <input id="time-of-day" type="range" min={5} max={19.5} step={0.25} value={hour} aria-label="Time of day" onChange={(e) => setHour(Number(e.target.value))} />
+        <input id="time-of-day" type="range" min={5} max={21} step={0.25} value={hour} aria-label="Time of day" onChange={(e) => setHour(Number(e.target.value))} />
       </div>
       <p className="muted timefacts">Sunrise {fmtSiteTime(rise)} · sunset {fmtSiteTime(set)}</p>
+    </div>
+  );
+}
+
+/** Day, golden hour or night in one tap: the sun travels there and the lights come on after dark. */
+export function SkyControl() {
+  const hour = useStore((s) => s.hourGoal ?? s.hour);
+  const goHour = useStore.getState().goHour;
+  // the preset nearest the current hour is the pressed one
+  const near = SKY_PRESETS.reduce((a, b) => (Math.abs(b.hour - hour) < Math.abs(a.hour - hour) ? b : a));
+  return (
+    <div className="overlay skyctl" role="group" aria-label="Light">
+      {SKY_PRESETS.map((p) => (
+        <button key={p.id} className="quiet" aria-pressed={near.id === p.id && Math.abs(p.hour - hour) < 1.25} title={p.label} aria-label={p.label} onClick={() => goHour(p.hour)}>
+          <Icon name={p.icon} /><span className="lbl">{p.label}</span>
+        </button>
+      ))}
     </div>
   );
 }

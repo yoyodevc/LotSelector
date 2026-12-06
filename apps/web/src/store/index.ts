@@ -61,6 +61,8 @@ interface State {
   mode: "map" | "list";
   /** local hour at the site that the lighting shows */
   hour: number;
+  /** an hour the light is easing toward (the Day, Golden hour and Night buttons), or null */
+  hourGoal: number | null;
   tier: Tier;
   /** download progress of each house model file, by URL */
   modelLoads: Record<string, ModelLoad>;
@@ -79,10 +81,25 @@ interface State {
   requestView: (preset: ViewPreset) => void;
   setMode: (m: "map" | "list") => void;
   setHour: (h: number) => void;
+  goHour: (h: number) => void;
   setTier: (t: Tier) => void;
   setModelLoad: (url: string, l: ModelLoad) => void;
   setSceneReady: (b: boolean) => void;
   setNotice: (s: string) => void;
+}
+
+/** The light the map opens with: late afternoon, when the sun is warm and the shadows are long. `?hour=` overrides it. */
+export const DEFAULT_HOUR = 16.75;
+/** The three moods the map offers in one tap. */
+export const SKY_PRESETS = [
+  { id: "day", label: "Day", hour: 10.5, icon: "sun" },
+  { id: "golden", label: "Golden hour", hour: DEFAULT_HOUR, icon: "sunset" },
+  { id: "night", label: "Night", hour: 19.75, icon: "moon" },
+] as const;
+function initialHour() {
+  const m = typeof location !== "undefined" ? /[?&]hour=([\d.]+)/.exec(location.search) : null;
+  const h = m ? Number(m[1]) : NaN;
+  return h >= 0 && h <= 24 ? h : DEFAULT_HOUR;
 }
 
 export const useStore = create<State>((set) => ({
@@ -95,7 +112,8 @@ export const useStore = create<State>((set) => ({
   layers: { houses: true, trees: true, grass: true, labels: true },
   view: { preset: "overview", n: 0 },
   mode: "map",
-  hour: 10,
+  hour: initialHour(),
+  hourGoal: null,
   tier: 1,
   modelLoads: {},
   sceneReady: false,
@@ -110,7 +128,8 @@ export const useStore = create<State>((set) => ({
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
   requestView: (preset) => set((s) => ({ view: { preset, n: s.view.n + 1 } })),
   setMode: (mode) => set({ mode }),
-  setHour: (hour) => set({ hour }),
+  setHour: (hour) => set({ hour, hourGoal: null }),
+  goHour: (hourGoal) => set({ hourGoal }),
   setTier: (tier) => set({ tier }),
   setModelLoad: (url, l) => set((s) => ({ modelLoads: { ...s.modelLoads, [url]: l } })),
   setSceneReady: (sceneReady) => set({ sceneReady }),

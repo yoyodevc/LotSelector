@@ -454,3 +454,15 @@ html.showroom .streetname, html.showroom .placename, html.showroom .dim, html.sh
   .drawer.peek ~ .viewctl { display: flex; bottom: calc(138px + env(safe-area-inset-bottom, 0px) + 10px); }
   .drawer.open ~ .viewctl { display: none; }
 }
+
+/* light presets: day, golden hour, night */
+.skyctl { position: absolute; z-index: 3; right: max(14px, env(safe-area-inset-right, 0px)); top: 122px; display: flex; flex-direction: column; gap: 2px; padding: 4px; }
+.skyctl button { justify-content: flex-start; gap: 8px; padding: 7px 10px; font-size: 13px; }
+.skyctl button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.drawer ~ .skyctl { right: 398px; }
+@media (max-width: 719px) {
+  .skyctl { top: auto; bottom: 112px; right: 10px; }
+  .skyctl .lbl { display: none; }
+  .skyctl button { padding: 8px; }
+  .drawer ~ .skyctl { display: none; }
+}

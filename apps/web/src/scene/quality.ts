@@ -1,6 +1,10 @@
 // Rendering quality: a starting tier guessed from the device, then adjusted from measured frame times.
 import type { Tier } from "../store";
 
+// Touch devices get a lighter 3D scene. Android GPUs (Adreno, Mali) drop the whole WebGL context
+// when one frame asks for too much memory or time, which leaves the map blank; iPhones are more forgiving.
+export const LOW_POWER = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth < 720);
+
 export interface TierSettings {
   dpr: number;
   shadows: boolean;
@@ -9,13 +13,18 @@ export interface TierSettings {
   effects: boolean;
   grass: number; // tufts
   trees: number; // share of the context trees that are drawn, 0..1
+  /** octaves of cloud noise in the sky shader, 0 for a clear sky */
+  clouds: number;
+  /** glow around lamps, windows and lot edges (post processing) */
+  bloom: boolean;
 }
 
 export function tierSettings(tier: Tier): TierSettings {
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  if (tier === 0) return { dpr: Math.min(dpr, 1.25), shadows: false, shadowMap: 0, effects: false, grass: 0, trees: 0.4 };
-  if (tier === 1) return { dpr: Math.min(dpr, 1.75), shadows: true, shadowMap: 1024, effects: false, grass: 0, trees: 0.7 };
-  return { dpr: Math.min(dpr, 2), shadows: true, shadowMap: 2048, effects: true, grass: 5000, trees: 1 };
+  if (tier === 0) return { dpr: Math.min(dpr, 1.25), shadows: false, shadowMap: 0, effects: false, grass: 0, trees: 0.4, clouds: 0, bloom: false };
+  // phones (Android GPUs especially) lose the WebGL context when a frame asks too much, so touch screens stay at 1.5x
+  if (tier === 1) return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 1.75), shadows: true, shadowMap: 1024, effects: false, grass: 0, trees: 0.6, clouds: 3, bloom: false };
+  return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 2), shadows: true, shadowMap: 2048, effects: true, grass: 0, trees: 1, clouds: 4, bloom: true };
 }
 
 /** Name of the graphics chip as the browser reports it, or "" when it will not say. */
@@ -74,7 +83,3 @@ export function makeGovernor(onChange: (dir: -1 | 1) => void) {
     }
   };
 }
-
-// Touch devices get a lighter 3D scene. Android GPUs (Adreno, Mali) drop the whole WebGL context
-// when one frame asks for too much memory or time, which leaves the map blank; iPhones are more forgiving.
-export const LOW_POWER = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth < 720);

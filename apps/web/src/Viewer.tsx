@@ -6,7 +6,7 @@ import { Icon, Wordmark } from "./components/Icon";
 import { SiteScene } from "./scene/SiteScene";
 import { LotDrawer } from "./components/LotDrawer";
 import { FindPanel } from "./components/FindPanel";
-import { ViewControls } from "./components/ViewControls";
+import { SkyControl, ViewControls } from "./components/ViewControls";
 import { LotList } from "./components/LotList";
 import { ModelPreviewModal } from "./components/ModelPreviewModal";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -188,6 +188,7 @@ export function Viewer() {
           <button className="overlay compass" title="North. Click for the plan view with north up." aria-label="Plan view, north up" onClick={() => useStore.getState().requestView("top")}>
             <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3 L18 15 L14 13 L10 15 Z" fill="var(--accent)" /><path d="M14 25 L10 15 L14 13 L18 15 Z" fill="var(--line-strong)" /></svg>
           </button>
+          <SkyControl />
           {hint && sceneReady && selId == null && !modalOpen && <p className="overlay hint" role="status">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a lot to see details</p>}
         </>
       )}

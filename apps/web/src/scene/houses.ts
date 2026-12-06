@@ -8,6 +8,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { useStore } from "../store";
 import { centroid, distToEdges, lotFacing, pointInPoly } from "./geo";
+import { looksLikeGlass, registerWindow } from "./glow";
 
 export interface HousePart { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }
 export interface HouseAsset {
@@ -98,6 +99,9 @@ function flatten(scene: THREE.Object3D): HousePart[] {
     if (merged) parts.push({ geometry: merged, material: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: plainDouble ? THREE.DoubleSide : THREE.FrontSide }) });
   }
   for (const { material, geometries } of byMaterial.values()) {
+    for (const m of Array.isArray(material) ? material : [material]) {
+      if (looksLikeGlass(m) && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) registerWindow(m as THREE.MeshStandardMaterial);
+    }
     let merged: THREE.BufferGeometry | null = null;
     if (geometries.length > 1 && !Array.isArray(material)) {
       // merging needs matching attributes: keep the ones every piece has
