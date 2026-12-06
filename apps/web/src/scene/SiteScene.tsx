@@ -16,6 +16,7 @@ import { DaylightRig, ShadowKeeper, daylightAt } from "./Daylight";
 import { initialTier, makeGovernor, tierSettings } from "./quality";
 import { PerfProbe, PROBE } from "./PerfProbe";
 import { setNight } from "./glow";
+import { OVERLAY } from "./overlay";
 
 const Effects = lazy(() => import("./Effects"));
 const TIER_FORCED = typeof location !== "undefined" && /[?&]tier=[012]/.test(location.search);
@@ -114,8 +115,11 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   const streetTrees = useMemo(() => streetTreeSpots(project.roads ?? []), [project]);
   const lamps = useMemo(() => streetLampSpots(project.roads ?? [], streetTrees), [project, streetTrees]);
   const hasRoads = !!project.roads?.length;
+  const grassProps = useMemo(() => ({ ground, built, size: q.grass }), [ground, built, q.grass]);
   const light = useMemo(() => daylightAt(hour), [hour]);
   const invalidate = useThree((st) => st.invalidate);
+  const scene = useThree((st) => st.scene);
+  useEffect(() => { scene.add(OVERLAY); return () => { scene.remove(OVERLAY); }; }, [scene]);
   useEffect(() => { setNight(light.night); invalidate(); }, [light.night, invalidate]);
 
   const selected = lots.find((l) => l.id === selectedId) ?? null;
@@ -174,10 +178,10 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
       </Environment>
 
       <group visible={!showroom}>
-        <Terrain ground={ground} built={built} streetTrees={streetTrees} detail={tier === 0 ? 56 : 88} grass={q.grass} trees={q.trees} />
+        <Terrain ground={ground} built={built} streetTrees={streetTrees} detail={tier === 0 ? 56 : 96} trees={q.trees} />
         {hasRoads ? <Streets roads={project.roads!} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
         {hasRoads && <StreetLamps spots={lamps} heightAt={ground.heightAt} night={light.night} />}
-        <Lots lots={lots} pickBoxes={pickBoxes} />
+        <Lots lots={lots} pickBoxes={pickBoxes} grass={grassProps} />
         <BuiltHouses plans={builtPlans} visible={showHouses} />
         {selectedPlan && <SelectedHouse key={`${selectedPlan.lot.id}-${selectedPlan.asset.url}`} plan={selectedPlan} animate={animateIn} />}
         {selected && selectedModel?.glbUrl && !selectedAsset && <HouseLoading lot={selected} url={selectedModel.glbUrl} />}

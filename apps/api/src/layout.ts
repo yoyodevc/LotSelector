@@ -167,6 +167,16 @@ export function designSubdivision() {
   return { roads: [avenue, { ...court, points: court.points.map(r2) }], lots: byBlock, amenities };
 }
 
+/**
+ * Finished pad level of a lot on the demo hillside, in metres: the land climbs gently from the avenue's north
+ * side up toward the end of Ridge Court, and every lot is graded flat to the nearest quarter metre.
+ */
+export function padElevation(p: P[]) {
+  const x = p.reduce((s, q) => s + q[0], 0) / p.length, z = p.reduce((s, q) => s + q[1], 0) / p.length;
+  const e = Math.max(0, (20 - z) * 0.08) + (x + 140) * 0.016;
+  return Math.round(e * 4) / 4;
+}
+
 export function shoelace(p: P[]) {
   let s = 0;
   for (let i = 0; i < p.length; i++) {

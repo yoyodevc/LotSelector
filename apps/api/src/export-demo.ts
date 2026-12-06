@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeHouseGlb, makeThumbSvg } from "./placeholders.js";
-import { designSubdivision, shoelace } from "./layout.js";
+import { designSubdivision, padElevation, shoelace } from "./layout.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pub = path.resolve(here, "../../web/public");
@@ -47,7 +47,7 @@ for (const [blockName, defsInBlock] of plan.lots) {
     const price = Math.round((a * 18000 * premium) / 10000) * 10000;
     lots.push({
       id: lots.length + 1, blockId: block.id, lotNumber: `${blockName.slice(-1)}-${String(n).padStart(2, "0")}`, areaSqm: a, price, status,
-      polygon: l.polygon, elevation: 0, notes: l.notes, updatedAt: now,
+      polygon: l.polygon, elevation: padElevation(l.polygon), notes: l.notes, updatedAt: now,
       modelIds: houseModels.filter((_, i) => footprints[i][0] <= width && footprints[i][1] <= depth).map((m) => m.id),
     });
     n++;

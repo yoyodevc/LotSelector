@@ -2,15 +2,19 @@
 // shaded from per-vertex data; hover, selection, filter fade and lift come from a tiny state texture
 // (one texel per lot) that a single frame callback animates. Lot numbers are one instanced draw call.
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { createPortal, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Html, Line } from "@react-three/drei";
 import * as THREE from "three";
 import { formatPrice, type Lot, type Status } from "../api";
 import { useStore, lotMatches, fmtM } from "../store";
 import { centroid } from "./geo";
 import { NIGHT } from "./glow";
+import { OVERLAY } from "./overlay";
+import { GrassField } from "./Grass";
+import type { Ground } from "./ground";
+import type { BuiltMask } from "./geo";
 
-export const THICKNESS = 0.35; // lot slab above the graded ground
+export const THICKNESS = 0.2; // lot pad above the graded ground
 export const LIFT = 0.35; // how far a selected lot rises
 const HOVER_LIFT = 0.1;
 const SKIRT = 1.8; // sides reach this far down so no gap opens on sloping ground
@@ -112,38 +116,39 @@ function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { v
           float detail = 1.0 - smoothstep(0.25, 0.7, px); // patterns melt away before they shimmer
           float sel = vLotState.g, hov = vLotState.r, off = vLotState.b;
           if (vKind < 0.5) {
-            // a parcel of mown lawn, washed with its status colour
-            float n = ln(vXZ * 0.35) * 0.6 + ln(vXZ * 1.7) * 0.4;
-            float stripe = 0.5 + 0.5 * sin((vXZ.x * 0.7 + vXZ.y * 0.7) * 1.6); // mowing stripes
-            vec3 lawn = vec3(0.26, 0.52, 0.17) * (0.86 + 0.22 * n) * (0.95 + 0.08 * stripe * detail);
-            base = mix(lawn, status, vStatus < 0.5 ? 0.78 : 0.74);
+            // a parcel of real lawn: clumpy, uneven, a little sun-bleached in places, lightly washed with its status colour
+            float n = ln(vXZ * 0.35) * 0.5 + ln(vXZ * 1.7) * 0.3 + ln(vXZ * 6.0) * 0.2 * detail;
+            float dryP = smoothstep(0.55, 0.85, ln(vXZ * 0.09 + 3.0));
+            float stripe = 0.5 + 0.5 * sin((vXZ.x * 0.7 + vXZ.y * 0.7) * 1.6); // faint mowing stripes
+            vec3 lawn = mix(vec3(0.2, 0.36, 0.1), vec3(0.42, 0.42, 0.2), dryP * 0.5) * (0.8 + 0.34 * n) * (0.97 + 0.05 * stripe * detail);
+            base = mix(lawn, status * (0.8 + 0.2 * n), vStatus < 0.5 ? 0.3 : vStatus < 1.5 ? 0.42 : 0.5);
             if (vStatus > 0.5 && vStatus < 1.5) {
               // reserved: diagonal hatching
               float t = abs(fract((vXZ.x + vXZ.y) * 0.5) - 0.5) * 2.0;
-              base *= 1.0 - 0.22 * detail * smoothstep(0.5 - px, 0.5 + px, t);
+              base *= 1.0 - 0.16 * detail * smoothstep(0.5 - px, 0.5 + px, t);
             } else if (vStatus > 1.5) {
               // sold: dots
               float d = length(fract(vXZ / 1.3) - 0.5) * 1.3;
-              base *= 1.0 - 0.22 * detail * (1.0 - smoothstep(0.22 - px, 0.22 + px, d));
+              base *= 1.0 - 0.16 * detail * (1.0 - smoothstep(0.22 - px, 0.22 + px, d));
             }
-            // dashed setback line 1.5 m inside the edge
+            // dashed setback line 1.5 m inside the edge, like string lines on a staked-out plot
             float dash = step(0.45, fract((vXZ.x - vXZ.y) * 0.4));
-            float line = 1.0 - smoothstep(0.05, 0.05 + px, abs(vDist - 1.5));
-            base = mix(base, vec3(0.95, 0.96, 0.9), 0.4 * line * dash * detail);
-            // light pooling toward the edge, then a luminous band in the status colour and a crisp white kerb
-            float rim = 1.0 - smoothstep(0.0, 2.6, vDist);
-            base += status * rim * 0.18;
-            float band = 1.0 - smoothstep(0.42, 0.42 + px * 1.5, vDist);
-            vec3 edge = status * 1.3 + 0.06;
-            base = mix(base, edge, band);
-            float kerb = 1.0 - smoothstep(0.12, 0.12 + px, vDist);
-            base = mix(base, vec3(0.97, 0.97, 0.93), kerb * 0.85);
+            float line = 1.0 - smoothstep(0.04, 0.04 + px, abs(vDist - 1.5));
+            base = mix(base, vec3(0.9, 0.9, 0.85), 0.3 * line * dash * detail);
+            // the boundary: a band in the status colour inside a thin concrete edge strip
+            float rim = 1.0 - smoothstep(0.0, 2.2, vDist);
+            base += status * rim * 0.1;
+            float band = 1.0 - smoothstep(0.55, 0.55 + px * 1.5, vDist);
+            vec3 edge = status * 1.15 + 0.03;
+            base = mix(base, edge, band * 0.92);
+            float kerb = 1.0 - smoothstep(0.1, 0.1 + px, vDist);
+            base = mix(base, vec3(0.66, 0.65, 0.6) * (0.9 + 0.2 * n), kerb * 0.9);
             // after dark the edges light up like a lit-up site plan
             lotGlow = (status * 1.4 + 0.1) * (band * (1.0 - kerb) * 1.6 + rim * 0.22) * uNight;
             lotGlow += vec3(0.6, 1.0, 0.9) * (band * 1.8 + rim * 0.3) * sel * (0.35 + uNight);
           } else {
             // the cut side of the plot: soil under a strip of turf
-            base = mix(vec3(0.34, 0.27, 0.2), vec3(0.3, 0.46, 0.2), aKindTop(vKind));
+            base = mix(vec3(0.36, 0.3, 0.23) * (0.85 + 0.3 * ln(vXZ * 2.0 + vec2(0.0, vDist))), vec3(0.24, 0.36, 0.13), aKindTop(vKind));
           }
           base = mix(base, base * 1.18 + 0.04, hov); // hover
           base = mix(base, base * 1.08 + 0.03, sel); // selected
@@ -156,8 +161,9 @@ function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { v
   return m;
 }
 
-/** Atlas with one cell per lot number, drawn in Geist Mono once the font has arrived. */
-const CELL_W = 128, CELL_H = 56, COLS = 14;
+/** Atlas with one cell per lot number, drawn in Geist Mono once the font has arrived. Cells are drawn at about
+ * twice the size they appear on a phone screen, so the numbers stay crisp after filtering. */
+const CELL_W = 256, CELL_H = 104, COLS = 16;
 function makeLabelAtlas(lots: Lot[]) {
   const rows = Math.max(1, Math.ceil(lots.length / COLS));
   const c = document.createElement("canvas");
@@ -166,28 +172,32 @@ function makeLabelAtlas(lots: Lot[]) {
   const g = c.getContext("2d")!;
   g.textAlign = "center";
   g.textBaseline = "middle";
+  const font = (px: number) => `700 ${px}px "Geist Mono", ui-monospace, monospace`;
   lots.forEach((l, i) => {
     const x = (i % COLS) * CELL_W + CELL_W / 2, y = Math.floor(i / COLS) * CELL_H + CELL_H / 2;
-    let size = 28;
-    g.font = `600 ${size}px "Geist Mono", ui-monospace, monospace`;
+    let size = 50;
+    g.font = font(size);
     let w = g.measureText(l.lotNumber).width;
-    if (w > CELL_W - 34) { size *= (CELL_W - 34) / w; g.font = `600 ${size}px "Geist Mono", ui-monospace, monospace`; w = g.measureText(l.lotNumber).width; }
+    if (w > CELL_W - 72) { size *= (CELL_W - 72) / w; g.font = font(size); w = g.measureText(l.lotNumber).width; }
     // a dark pill with a status dot, like the chips in the panels
-    const pw = w + 40, ph = 40;
-    g.fillStyle = "rgba(18,24,22,0.82)";
+    const pw = w + 70, ph = 72;
+    g.fillStyle = "rgba(16,21,19,0.86)";
     g.beginPath();
     (g as any).roundRect?.(x - pw / 2, y - ph / 2, pw, ph, ph / 2);
     g.fill();
+    g.strokeStyle = "rgba(255,255,255,0.22)";
+    g.lineWidth = 2;
+    g.stroke();
     g.fillStyle = STATUS_COLORS[l.status];
     g.beginPath();
-    g.arc(x - pw / 2 + 15, y, 5.5, 0, Math.PI * 2);
+    g.arc(x - pw / 2 + 26, y, 10, 0, Math.PI * 2);
     g.fill();
     g.fillStyle = "#ffffff";
-    g.fillText(l.lotNumber, x + 7, y + 1.5);
+    g.fillText(l.lotNumber, x + 12, y + 3);
   });
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return { texture: t, rows };
 }
 
@@ -235,7 +245,7 @@ function LotLabels({ lots, uniforms }: { lots: Lot[]; uniforms: { uState: { valu
           vec4 mv = viewMatrix * vec4(p, 1.0);
           float ppm = projectionMatrix[1][1] * uViewH * 0.5 / max(0.001, -mv.z); // CSS pixels per meter at this depth
           float fit = iFit * ppm;
-          float w = clamp(fit * 0.8, 46.0, 84.0) / ppm; // never smaller than readable, never bigger than the lot
+          float w = clamp(fit * 0.8, 52.0, 92.0) / ppm; // never smaller than readable, never bigger than the lot
           vAlpha = smoothstep(14.0, 22.0, fit) * mix(1.0, 0.3, st.b) * (1.0 - st.g); // the selected lot has its own marker
           mv.xy += position.xy * vec2(w, w * ${(CELL_H / CELL_W).toFixed(4)});
           gl_Position = projectionMatrix * mv;
@@ -273,21 +283,21 @@ function LotLabels({ lots, uniforms }: { lots: Lot[]; uniforms: { uState: { valu
   useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
 
   material.uniforms.uViewH.value = size.height;
-  return <mesh geometry={geometry} material={material} visible={visible} frustumCulled={false} renderOrder={10} />;
+  return createPortal(<mesh geometry={geometry} material={material} visible={visible} frustumCulled={false} renderOrder={10} />, OVERLAY);
 }
 
 /** A measurement written on the ground, like on a survey plan: reads from outside the lot, hidden by what stands on it. */
 function GroundText({ text, position, normal }: { text: string; position: [number, number, number]; normal: [number, number] }) {
   const tex = useMemo(() => {
     const c = document.createElement("canvas");
-    c.width = 256; c.height = 64;
+    c.width = 512; c.height = 128;
     const g = c.getContext("2d")!;
-    g.font = '600 38px "Geist Mono", ui-monospace, monospace';
+    g.font = '700 76px "Geist Mono", ui-monospace, monospace';
     g.textAlign = "center"; g.textBaseline = "middle";
-    g.lineJoin = "round"; g.lineWidth = 8; g.strokeStyle = "rgba(14,20,18,0.75)";
-    g.strokeText(text, 128, 34);
+    g.lineJoin = "round"; g.lineWidth = 16; g.strokeStyle = "rgba(14,20,18,0.75)";
+    g.strokeText(text, 256, 68);
     g.fillStyle = "#ffffff";
-    g.fillText(text, 128, 34);
+    g.fillText(text, 256, 68);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;
@@ -446,7 +456,7 @@ function LotAnnotations({ lots }: { lots: Lot[] }) {
   );
 }
 
-export function Lots({ lots, pickBoxes }: { lots: Lot[]; pickBoxes: PickBox[] }) {
+export function Lots({ lots, pickBoxes, grass }: { lots: Lot[]; pickBoxes: PickBox[]; grass?: { ground: Ground; built: BuiltMask; size: number } }) {
   const invalidate = useThree((s) => s.invalidate);
   const reduced = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
 
@@ -559,6 +569,9 @@ export function Lots({ lots, pickBoxes }: { lots: Lot[]; pickBoxes: PickBox[] })
         </mesh>
       </group>
       <LotLabels lots={lots} uniforms={state.uniforms} />
+      {grass && grass.size > 0 && (
+        <GrassField lots={lots} ground={grass.ground} built={grass.built} size={grass.size} lift={LIFT} hoverLift={HOVER_LIFT} lotTop={THICKNESS} uniforms={state.uniforms} />
+      )}
       <LotAnnotations lots={lots} />
     </>
   );

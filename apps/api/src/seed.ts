@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { makeHouseGlb, makeThumbSvg } from "./placeholders.js";
-import { designSubdivision, shoelace } from "./layout.js";
+import { designSubdivision, padElevation, shoelace } from "./layout.js";
 
 const prisma = new PrismaClient();
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -94,7 +94,7 @@ async function main() {
       const price = Math.round((a * 18000 * premium) / 10000) * 10000;
       const letter = blockName.slice(-1);
       const lot = await prisma.lot.create({
-        data: { blockId: block.id, lotNumber: `${letter}-${String(n).padStart(2, "0")}`, areaSqm: a, price, status, polygon: JSON.stringify(l.polygon), elevation: 0, notes: l.notes },
+        data: { blockId: block.id, lotNumber: `${letter}-${String(n).padStart(2, "0")}`, areaSqm: a, price, status, polygon: JSON.stringify(l.polygon), elevation: padElevation(l.polygon), notes: l.notes },
       });
       const fit = models.filter((_, i) => footprints[i][0] <= width && footprints[i][1] <= depth);
       if (fit.length) await prisma.lotHouseModel.createMany({ data: fit.map((m) => ({ lotId: lot.id, houseModelId: m.id })) });

@@ -53,17 +53,17 @@ function leafCluster(r: number, center: THREE.Vector3, seed: number, base: THREE
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     const n = v.clone().normalize();
-    const k = 0.72 + 0.5 * noise3(n.x * 2.6 + seed, n.y * 2.6, n.z * 2.6 - seed) + 0.12 * noise3(n.x * 7 + seed, n.y * 7, n.z * 7);
+    const k = 0.62 + 0.55 * noise3(n.x * 2.6 + seed, n.y * 2.6, n.z * 2.6 - seed) + 0.28 * noise3(n.x * 7 + seed, n.y * 7, n.z * 7) + 0.1 * noise3(n.x * 15 - seed, n.y * 15, n.z * 15);
     v.copy(n.multiplyScalar(r * k));
     v.y *= 0.82; // clusters are a little flatter than tall
     pos.setXYZ(i, v.x + center.x, v.y + center.y, v.z + center.z);
   }
   g.computeVertexNormals();
-  const light = base.clone().offsetHSL(0.01, 0.02, 0.1), dark = base.clone().offsetHSL(-0.01, 0, -0.1);
+  const light = base.clone().offsetHSL(0.015, 0.0, 0.08), dark = base.clone().offsetHSL(-0.01, -0.05, -0.14);
   return paint(g, (p, n) => {
     const top = THREE.MathUtils.clamp(n.y * 0.5 + 0.5, 0, 1);
     const speck = noise3(p.x * 1.7, p.y * 1.7, p.z * 1.7);
-    return dark.clone().lerp(light, top * 0.8 + speck * 0.25);
+    return dark.clone().lerp(light, THREE.MathUtils.clamp(top * 0.7 + (speck - 0.5) * 0.6 + 0.1, 0, 1));
   });
 }
 
@@ -91,12 +91,15 @@ export function broadleafGeometry(seed = 1) {
     parts.push(branch(top, tip, 0.22, 0.09, bark));
     tips.push(tip);
   }
-  // canopy: one big crown cluster plus one per limb, overlapping
-  parts.push(leafCluster(2.6, new THREE.Vector3(0.1, 6.6, 0), r() * 10, leaf, 2));
-  tips.forEach((t, i) => parts.push(leafCluster(1.7 + r() * 0.6, t.clone().add(new THREE.Vector3(0, 0.5, 0)), i * 3.1 + r() * 10, leaf.clone().offsetHSL((r() - 0.5) * 0.03, 0, (r() - 0.5) * 0.06))));
-  for (let i = 0; i < 3; i++) {
-    const a = r() * Math.PI * 2;
-    parts.push(leafCluster(1.4 + r() * 0.5, new THREE.Vector3(Math.cos(a) * 1.4, 7.6 + r() * 0.8, Math.sin(a) * 1.4), 40 + i + r() * 10, leaf));
+  // canopy: a loose dome of many leaf clusters around a dark core, so light gets in and the outline is ragged
+  const greens = ["#365e26", "#41692c", "#4c7230", "#3a6230", "#56763a"].map((h) => new THREE.Color(h));
+  parts.push(leafCluster(2.3, new THREE.Vector3(0.1, 6.4, 0), r() * 10, leaf.clone().offsetHSL(0, -0.05, -0.08), 2));
+  tips.forEach((t, i) => parts.push(leafCluster(1.4 + r() * 0.5, t.clone().add(new THREE.Vector3(0, 0.4, 0)), i * 3.1 + r() * 10, greens[i % greens.length], 1)));
+  for (let i = 0; i < 9; i++) {
+    const a = (i / 9) * Math.PI * 2 + r() * 0.5, up = 0.15 + r() * 0.75;
+    const rad = 2.9 * Math.cos(up * 1.2) + r() * 0.4;
+    const c = new THREE.Vector3(Math.cos(a) * rad, 6.2 + Math.sin(up * 1.3) * 2.2 + (r() - 0.5) * 0.6, Math.sin(a) * rad);
+    parts.push(leafCluster(0.95 + r() * 0.6, c, 40 + i * 2.3 + r() * 10, greens[Math.floor(r() * greens.length)].clone().offsetHSL((r() - 0.5) * 0.02, 0, (r() - 0.5) * 0.05), 1));
   }
   const g = mergeGeometries(parts)!;
   parts.forEach((p) => p.dispose());

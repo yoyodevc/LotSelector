@@ -1,7 +1,7 @@
 // The land the subdivision sits on. The site is a clearing of fresh lawn; around it the land rolls on to the
 // horizon as a patchwork of fields and groves, with hills that fade into the haze. One mesh, drawn from the
 // middle of the site outwards, so it costs the same as the old site model did.
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 import type { Block } from "../api";
 import { useStore } from "../store";
@@ -21,32 +21,50 @@ function squircleDir(a: number): [number, number] {
   return [u * s, v * s];
 }
 
-// ground detail texture: neutral grass breakup, multiplied by vertex colours
+// ground detail texture: a close-up of turf (thousands of short blades over darker soil and thatch),
+// neutral in colour so the vertex colours and the shader decide the hue
 function makeDetailTexture() {
-  const size = 256;
+  const size = 512;
   const c = document.createElement("canvas");
   c.width = c.height = size;
   const g = c.getContext("2d")!;
-  g.fillStyle = "#d2d2d2";
+  g.fillStyle = "#b4b4b0";
   g.fillRect(0, 0, size, size);
   const r = rng(11);
-  for (let i = 0; i < 7000; i++) {
-    const x = r() * size, y = r() * size, len = 2 + r() * 6, a = -Math.PI / 2 + (r() - 0.5) * 1.1;
-    const v = 170 + Math.floor(r() * 85);
-    g.strokeStyle = `rgba(${v},${v + Math.floor(r() * 10)},${v - Math.floor(r() * 16)},0.5)`;
-    g.lineWidth = 0.6 + r() * 0.7;
+  const wrap = (x: number, y: number, draw: (x: number, y: number) => void) => {
     for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-      if (x + ox < -10 || x + ox > size + 10 || y + oy < -10 || y + oy > size + 10) continue;
-      g.beginPath();
-      g.moveTo(x + ox, y + oy);
-      g.lineTo(x + ox + Math.cos(a) * len, y + oy + Math.sin(a) * len);
-      g.stroke();
+      if (x + ox < -16 || x + ox > size + 16 || y + oy < -16 || y + oy > size + 16) continue;
+      draw(x + ox, y + oy);
     }
+  };
+  // soft blotches of darker and lighter turf
+  for (let i = 0; i < 260; i++) {
+    const x = r() * size, y = r() * size, rad = 6 + r() * 22, v = r() < 0.5 ? 120 + r() * 40 : 200 + r() * 40;
+    wrap(x, y, (px, py) => {
+      const gr = g.createRadialGradient(px, py, 0, px, py, rad);
+      gr.addColorStop(0, `rgba(${v},${v},${v - 8},0.35)`);
+      gr.addColorStop(1, `rgba(${v},${v},${v - 8},0)`);
+      g.fillStyle = gr;
+      g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+    });
+  }
+  // blades
+  for (let i = 0; i < 26000; i++) {
+    const x = r() * size, y = r() * size, len = 2 + r() * 7, a = -Math.PI / 2 + (r() - 0.5) * 1.4;
+    const v = 140 + Math.floor(r() * 115);
+    g.strokeStyle = `rgba(${v},${v + Math.floor(r() * 8)},${v - Math.floor(r() * 22)},${0.35 + r() * 0.4})`;
+    g.lineWidth = 0.5 + r() * 0.9;
+    wrap(x, y, (px, py) => {
+      g.beginPath();
+      g.moveTo(px, py);
+      g.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
+      g.stroke();
+    });
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 8;
   return tex;
 }
 
@@ -61,7 +79,18 @@ function makeGroundMaterial(tex: THREE.Texture, t: Ground) {
     sh.fragmentShader = sh.fragmentShader
       .replace("#include <common>", `#include <common>
         varying vec3 vWorldG; uniform vec4 uSite;
-        float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+        float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float gnz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace("#include <map_fragment>", `
+        {
+          // the turf texture at two scales (so it never visibly repeats) and patches of lusher and thinner grass
+          vec3 t1 = texture2D(map, vMapUv).rgb;
+          vec3 t2 = texture2D(map, vMapUv * 0.23 + vec2(0.37, 0.11)).rgb;
+          float macro = gnz(vWorldG.xz * 0.045) * 0.6 + gnz(vWorldG.xz * 0.16) * 0.4;
+          diffuseColor.rgb *= t1 * 1.3 * mix(vec3(1.0), t2 / 0.45, 0.45) * (0.82 + 0.36 * macro);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.08, 0.75), smoothstep(0.62, 0.9, macro) * 0.5);
+        }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         {
           // distance outside the site's rounded outline, in metres (approximate)
@@ -96,8 +125,8 @@ function makeGroundMaterial(tex: THREE.Texture, t: Ground) {
   return m;
 }
 
-export function Terrain({ ground: t, built, streetTrees, detail, grass, trees }: {
-  ground: Ground; built: BuiltMask; streetTrees: P[]; detail: number; grass: number; trees: number;
+export function Terrain({ ground: t, built, streetTrees, detail, trees }: {
+  ground: Ground; built: BuiltMask; streetTrees: P[]; detail: number; trees: number;
 }) {
   const tex = useMemo(makeDetailTexture, []);
   const material = useMemo(() => makeGroundMaterial(tex, t), [tex, t]);
@@ -121,7 +150,7 @@ export function Terrain({ ground: t, built, streetTrees, detail, grass, trees }:
       const n1 = fbm(x * 0.06, z * 0.06, 3), n2 = fbm(x * 0.012 + 40, z * 0.012, 3);
       const lawn = 1 - smooth(0, 34, t.outside(x, z));
       // fresh lawn around the lots, a little drier further out
-      c.setRGB(0.25 + 0.1 * n1 + 0.02 * lawn, 0.48 + 0.12 * n1 + 0.04 * lawn, 0.16 + 0.05 * n1);
+      c.setRGB(0.27 + 0.1 * n1 + 0.02 * lawn, 0.44 + 0.12 * n1 + 0.03 * lawn, 0.17 + 0.05 * n1);
       c.lerp(dry, smooth(0.4, 0.85, n2) * 0.3 * (1 - lawn));
       col.set([c.r, c.g, c.b], k * 3);
       if (j < R - 1) {
@@ -142,70 +171,8 @@ export function Terrain({ ground: t, built, streetTrees, detail, grass, trees }:
   return (
     <group>
       <mesh geometry={geometry} material={material} receiveShadow />
-      {grass > 0 && <Grass t={t} built={built} count={grass} />}
       <Vegetation t={t} built={built} streetTrees={streetTrees} density={trees} />
     </group>
-  );
-}
-
-/** Instanced grass tufts near the lots. Only drawn on the highest quality tier. */
-function Grass({ t, built, count }: { t: Ground; built: BuiltMask; count: number }) {
-  const mesh = useRef<THREE.InstancedMesh>(null!);
-  const geometry = useMemo(() => {
-    // one tuft = 5 tapered blades fanned around the centre
-    const pos: number[] = [], col: number[] = [];
-    const r = rng(3);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * Math.PI * 2 + r(), off = r() * 0.12, h = 0.45 + r() * 0.5, w = 0.07 + r() * 0.04, lean = 0.12 + r() * 0.22;
-      const cx = Math.cos(a) * off, cz = Math.sin(a) * off, dx = -Math.sin(a), dz = Math.cos(a);
-      pos.push(cx - dx * w, 0, cz - dz * w, cx + dx * w, 0, cz + dz * w, cx + Math.cos(a) * lean, h, cz + Math.sin(a) * lean);
-      col.push(0.55, 0.62, 0.45, 0.55, 0.62, 0.45, 1.25, 1.3, 0.85); // dark base, bright tip
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    return g;
-  }, []);
-
-  const items = useMemo(() => {
-    const r = rng(21);
-    const out: { x: number; y: number; z: number; s: number; rot: number; tone: number }[] = [];
-    const reach = 26;
-    let guard = 0;
-    while (out.length < count && guard++ < count * 12) {
-      const x = t.rect.x0 - reach + r() * (t.rect.x1 - t.rect.x0 + reach * 2);
-      const z = t.rect.z0 - reach + r() * (t.rect.z1 - t.rect.z0 + reach * 2);
-      if (!t.inside(x, z, 3) || built(x, z)) continue;
-      if (r() > 1 - t.outside(x, z) / reach) continue; // thin out with distance
-      out.push({ x, y: t.heightAt(x, z) - 0.1, z, s: 0.8 + r() * 1.1, rot: r() * 6.283, tone: r() });
-    }
-    return out;
-  }, [t, built, count]);
-
-  useLayoutEffect(() => {
-    if (!mesh.current) return;
-    const o = new THREE.Object3D();
-    const c = new THREE.Color();
-    items.forEach((it, i) => {
-      o.position.set(it.x, it.y, it.z);
-      o.rotation.set(0, it.rot, 0);
-      o.scale.set(it.s, it.s * (0.8 + it.tone * 0.5), it.s);
-      o.updateMatrix();
-      mesh.current.setMatrixAt(i, o.matrix);
-      c.setHSL(0.24 + it.tone * 0.07, 0.5, 0.26 + it.tone * 0.12);
-      mesh.current.setColorAt(i, c);
-    });
-    mesh.current.instanceMatrix.needsUpdate = true;
-    if (mesh.current.instanceColor) mesh.current.instanceColor.needsUpdate = true;
-  }, [items]);
-
-  const visible = useStore((s) => s.layers.grass);
-  if (!items.length) return null;
-  return (
-    <instancedMesh key={items.length} ref={mesh} args={[geometry, undefined, items.length]} frustumCulled={false} visible={visible}>
-      <meshStandardMaterial vertexColors roughness={1} side={THREE.DoubleSide} />
-    </instancedMesh>
   );
 }
 
