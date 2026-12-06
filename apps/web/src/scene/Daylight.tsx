@@ -28,15 +28,15 @@ export function daylightAt(hour: number) {
   if (dir.y < 0.22) { dir.y = 0.22; dir.normalize(); }
   return {
     day, golden, night, dir, sunDir, alt,
-    lightI: night > 0.5 ? 0.15 : 0.6 + 2.5 * g + 0.2 * d,
-    lightColor: night > 0.5 ? C("#9db2ff") : tri("#ff9a52", "#ffb974", "#fff3e0", g, d),
-    hemiSky: tri("#2c3d6e", "#ffd2ad", "#dbe8f6", g, d),
-    hemiGround: tri("#0d121b", "#5d5444", "#6f7a5e", g, d),
-    hemiI: 0.07 + 0.51 * g,
-    envI: 0.03 + 0.47 * g,
+    lightI: night > 0.5 ? 0.55 : 0.6 + 2.5 * g + 0.2 * d,
+    lightColor: night > 0.5 ? C("#aebfff") : tri("#ff9a52", "#ffb974", "#fff3e0", g, d),
+    hemiSky: tri("#4a61a0", "#ffd2ad", "#dbe8f6", g, d),
+    hemiGround: tri("#1c2433", "#5d5444", "#6f7a5e", g, d),
+    hemiI: 0.32 + 0.26 * g,
+    envI: 0.14 + 0.36 * g,
     // the horizon is also the colour of the haze that swallows the far hills
-    horizon: tri("#141d33", "#f2c393", "#dde7ec", g, d),
-    zenith: tri("#03060f", "#5a76b4", "#4c84c8", g, d),
+    horizon: tri("#24324f", "#f2c393", "#dde7ec", g, d),
+    zenith: tri("#0b1530", "#5a76b4", "#4c84c8", g, d),
     sunColor: tri("#ff7a3c", "#ffc27a", "#fff2d6", g, d),
   };
 }
