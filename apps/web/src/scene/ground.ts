@@ -1,7 +1,7 @@
 // The shape of the land: lots are graded to their elevation, the pad blends between them,
 // and low hills rise toward the edge of the site model.
-import type { Lot, Road } from "../api";
-import { centroid, pointInPoly, polyRadius, smoothLine } from "./geo";
+import type { Amenity, Lot, Road } from "../api";
+import { centroid, distToEdges, pointInPoly, polyRadius, smoothLine, type P } from "./geo";
 
 export interface SiteBounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
@@ -130,13 +130,58 @@ function makeRoadBed(roads: Road[], lots: Lot[], grade: (x: number, z: number) =
   };
 }
 
-export function makeGround(lots: Lot[], b: SiteBounds, roads: Road[] = []) {
+/** Distance from a point to the nearest road surface edge (carriageway, kerb and footpath), negative on it. */
+export function makeRoadDistance(roads: Road[]) {
+  const lines = roads.map((r) => ({ r, line: smoothLine(r.points, 1.5) }));
+  return (x: number, z: number) => {
+    let d = Infinity;
+    for (const { r, line } of lines) {
+      const flat = r.widthM / 2 + 3.4;
+      for (const p of line) d = Math.min(d, Math.hypot(x - p[0], z - p[1]) - flat);
+      if (r.endRadiusM) { const e = line[line.length - 1]; d = Math.min(d, Math.hypot(x - e[0], z - e[1]) - (r.endRadiusM + 3.4)); }
+    }
+    return d;
+  };
+}
+
+/** The roomiest spot in the park: furthest from both its edge and any road. */
+function roomiestSpot(polygon: P[], roadDist: (x: number, z: number) => number) {
+  const xs = polygon.map((p) => p[0]), zs = polygon.map((p) => p[1]);
+  let best = { x: xs[0], z: zs[0], r: 0 };
+  for (let z = Math.min(...zs); z <= Math.max(...zs); z += 1) for (let x = Math.min(...xs); x <= Math.max(...xs); x += 1) {
+    if (!pointInPoly(x, z, polygon)) continue;
+    const r = Math.min(distToEdges(x, z, polygon), roadDist(x, z));
+    if (r > best.r) best = { x, z, r };
+  }
+  return best;
+}
+
+/** Where a park's pond goes and how big it is, or null when the park has no room for one. */
+export function pondOf(a: Amenity, roads: Road[]) {
+  if (a.type !== "park") return null;
+  const spot = roomiestSpot(a.polygon as P[], makeRoadDistance(roads));
+  return spot.r > 6 ? { cx: spot.x, cz: spot.z, r: Math.min(10, (spot.r - 3.5) * 0.85) } : null;
+}
+
+export function makeGround(lots: Lot[], b: SiteBounds, roads: Road[] = [], amenities: Amenity[] = []) {
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const halfX = (b.maxX - b.minX) / 2 + MARGIN, halfZ = (b.maxZ - b.minZ) / 2 + MARGIN;
   const rect = { x0: b.minX - FLAT, x1: b.maxX + FLAT, z0: b.minZ - FLAT, z1: b.maxZ + FLAT };
   const grade0 = makeGrade(lots, b);
   const bed = makeRoadBed(roads, lots, grade0, b);
-  const grade = bed ? (x: number, z: number) => bed(x, z, grade0(x, z)) : grade0;
+  const graded = bed ? (x: number, z: number) => bed(x, z, grade0(x, z)) : grade0;
+  // ponds lie in a level hollow, so the water meets its bank all the way round
+  const ponds = amenities.map((a) => pondOf(a, roads)).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ ...p, y: graded(p.cx, p.cz) }));
+  const grade = ponds.length
+    ? (x: number, z: number) => {
+        let y = graded(x, z);
+        for (const p of ponds) {
+          const d = Math.hypot((x - p.cx) / 1.15, (z - p.cz) / 0.85);
+          if (d < p.r * 1.3 + 8) y += (p.y - y) * (1 - smooth(p.r * 1.3, p.r * 1.3 + 8, d));
+        }
+        return y;
+      }
+    : graded;
   /** Distance outside the graded pad, 0 inside it. */
   const outside = (x: number, z: number) => Math.hypot(Math.max(rect.x0 - x, 0, x - rect.x1), Math.max(rect.z0 - z, 0, z - rect.z1));
   const heightAt = (x: number, z: number) => {

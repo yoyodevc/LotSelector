@@ -110,7 +110,7 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   }, [lots]);
   const r = overview.radius;
 
-  const ground = useMemo(() => makeGround(lots, bounds, project.roads ?? []), [lots, bounds, project]);
+  const ground = useMemo(() => makeGround(lots, bounds, project.roads ?? [], project.amenities ?? []), [lots, bounds, project]);
   const built = useMemo(() => makeBuiltMask(project), [project]);
   const streetTrees = useMemo(() => streetTreeSpots(project.roads ?? []), [project]);
   const lamps = useMemo(() => streetLampSpots(project.roads ?? [], streetTrees), [project, streetTrees]);

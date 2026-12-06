@@ -2,8 +2,10 @@ import { useEffect, useMemo } from "react";
 import { Html } from "@react-three/drei";
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
 import type { Amenity, Road } from "../api";
-import { smoothLine, normals, type P } from "./geo";
+import { smoothLine, normals, pointInPoly, type P } from "./geo";
+import { makeRoadDistance, pondOf } from "./ground";
 import { useStore } from "../store";
 import { SKY } from "./glow";
 
@@ -134,10 +136,10 @@ const WATER_FRAG = /* glsl */ `
     vec3 n = normalize(vec3(-(nx - n0) / e * 0.08, 1.0, -(nz - n0) / e * 0.08));
     vec3 v = normalize(vWorld - cameraPosition);
     vec3 r = reflect(v, n);
-    vec3 sky = mix(uHorizon, uZenith, pow(smoothstep(0.0, 0.6, max(r.y, 0.0)), 0.7));
-    float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);
-    vec3 deep = mix(vec3(0.04, 0.16, 0.17), vec3(0.01, 0.03, 0.06), uNight);
-    vec3 col = mix(deep, sky, clamp(fres * 1.35, 0.0, 1.0));
+    vec3 sky = mix(uHorizon, uZenith, pow(smoothstep(0.0, 0.6, max(r.y, 0.0)), 0.7)) * 0.85 + vec3(0.0, 0.02, 0.05);
+    float fres = 0.03 + 0.55 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
+    vec3 deep = mix(vec3(0.03, 0.13, 0.15), vec3(0.01, 0.03, 0.06), uNight);
+    vec3 col = mix(deep, sky, clamp(fres, 0.0, 1.0));
     float glint = pow(max(dot(r, normalize(uSunDir)), 0.0), 380.0) * smoothstep(-0.05, 0.05, uSunDir.y);
     col += uSunColor * glint * 6.0;
     gl_FragColor = vec4(col, 1.0);
@@ -146,57 +148,84 @@ const WATER_FRAG = /* glsl */ `
     #include <fog_fragment>
   }`;
 
-/** A pond in the middle of the park that mirrors the sky: blue by day, gold at sunset, ink at night. */
-function Pond({ polygon, h }: { polygon: P[]; h: H }) {
+/** A pond that mirrors the sky (blue by day, gold at sunset, ink at night), with a natural, irregular shore. */
+function Pond({ cx, cz, r, h }: { cx: number; cz: number; r: number; h: H }) {
   const { water, bank } = useMemo(() => {
-    const cx = polygon.reduce((t, p) => t + p[0], 0) / polygon.length;
-    const cz = polygon.reduce((t, p) => t + p[1], 0) / polygon.length;
-    const shape = (k: number) => {
+    const shore = (k: number) => {
       const s = new THREE.Shape();
-      const pts = smoothLine([...polygon.map(([x, z]) => [cx + (x - cx) * k * 0.95, cz + (z - cz) * k * 0.8] as P), [cx + (polygon[0][0] - cx) * k * 0.95, cz + (polygon[0][1] - cz) * k * 0.8]], 2);
-      pts.forEach(([x, z], i) => (i ? s.lineTo(x, -z) : s.moveTo(x, -z)));
-      const g = new THREE.ShapeGeometry(s, 4);
+      const n = 48;
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        // a lumpy, slightly elongated outline
+        const rr = r * k * (1 + 0.14 * Math.sin(a * 2 + 0.7) + 0.08 * Math.sin(a * 3 + 2.1) + 0.05 * Math.sin(a * 5 + 0.3));
+        const x = cx + Math.cos(a) * rr * 1.15, z = cz + Math.sin(a) * rr * 0.85;
+        if (i) s.lineTo(x, -z); else s.moveTo(x, -z);
+      }
+      const g = new THREE.ShapeGeometry(s, 6);
       g.rotateX(-Math.PI / 2);
       return g;
     };
     const y = h(cx, cz);
-    const water = shape(0.36); water.translate(0, y + 0.16, 0);
-    const bank = shape(0.42); bank.translate(0, y + 0.13, 0);
+    const water = shore(1); water.translate(0, y + 0.1, 0);
+    const bank = shore(1.08); bank.translate(0, y + 0.08, 0);
     return { water, bank };
-  }, [polygon, h]);
-  const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { ...SKY, ...THREE.UniformsLib.fog }, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, fog: true }), []);
+  }, [cx, cz, r, h]);
+  const material = useMemo(() => new THREE.ShaderMaterial({ uniforms: { ...SKY, ...THREE.UniformsLib.fog }, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG, fog: true, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), []);
   useEffect(() => () => { water.dispose(); bank.dispose(); material.dispose(); }, [water, bank, material]);
   return (
     <group>
-      <mesh geometry={bank} receiveShadow><meshStandardMaterial color="#cbbd98" roughness={1} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} /></mesh>
+      <mesh geometry={bank} receiveShadow><meshStandardMaterial color="#a89a78" roughness={1} polygonOffset polygonOffsetFactor={-3} polygonOffsetUnits={-3} /></mesh>
       <mesh geometry={water} material={material} />
     </group>
   );
 }
 
-function Park({ amenity, h }: { amenity: Amenity; h: H }) {
+function Park({ amenity, h, roads }: { amenity: Amenity; h: H; roads: Road[] }) {
   const showLabels = useStore((s) => s.layers.labels);
-  const { lawn, path, label } = useMemo(() => {
+  const { lawn, path, label, pond } = useMemo(() => {
+    const poly = amenity.polygon as P[];
+    const roadDist = makeRoadDistance(roads);
+    const pondHere = pondOf(amenity, roads);
+    // lawn: the park outline cut into small triangles so it lies on the ground; none of it under a road
     const shape = new THREE.Shape();
-    amenity.polygon.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)));
-    const lawn = new THREE.ShapeGeometry(shape);
-    lawn.rotateX(-Math.PI / 2);
-    const lp = lawn.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < lp.count; i++) lp.setY(i, h(lp.getX(i), lp.getZ(i)) + 0.1);
+    poly.forEach(([x, z], i) => (i ? shape.lineTo(x, -z) : shape.moveTo(x, -z)));
+    const flat = new THREE.ShapeGeometry(shape).toNonIndexed();
+    flat.rotateX(-Math.PI / 2);
+    const fine = new TessellateModifier(2.5, 8).modify(flat);
+    const fp = fine.attributes.position as THREE.BufferAttribute;
+    const keep: number[] = [];
+    for (let i = 0; i < fp.count; i += 3) {
+      const x = (fp.getX(i) + fp.getX(i + 1) + fp.getX(i + 2)) / 3, z = (fp.getZ(i) + fp.getZ(i + 1) + fp.getZ(i + 2)) / 3;
+      if (roadDist(x, z) < -0.4) continue;
+      if (pondHere && Math.hypot((x - pondHere.cx) / 1.15, (z - pondHere.cz) / 0.85) < pondHere.r * 0.95) continue; // the pond's own bank covers it
+      for (let k = 0; k < 3; k++) keep.push(fp.getX(i + k), h(fp.getX(i + k), fp.getZ(i + k)) + 0.05, fp.getZ(i + k));
+    }
+    const lawn = new THREE.BufferGeometry();
+    lawn.setAttribute("position", new THREE.Float32BufferAttribute(keep, 3));
     lawn.computeVertexNormals();
-    // a looping gravel path inset from the edge
-    const cx = amenity.polygon.reduce((t, p) => t + p[0], 0) / amenity.polygon.length;
-    const cz = amenity.polygon.reduce((t, p) => t + p[1], 0) / amenity.polygon.length;
-    const ring = amenity.polygon.map(([x, z]) => [cx + (x - cx) * 0.72, cz + (z - cz) * 0.62] as P);
+    // gravel walks inset from the edge, stopping where they meet a footpath
+    const cx = poly.reduce((t, p) => t + p[0], 0) / poly.length, cz = poly.reduce((t, p) => t + p[1], 0) / poly.length;
+    const ring = poly.map(([x, z]) => [cx + (x - cx) * 0.8, cz + (z - cz) * 0.74] as P);
     const loop = smoothLine([...ring, ring[0]], 1);
-    const path = ribbon(loop, normals(loop), 1.1, 0.16, h);
-    return { lawn, path, label: [cx, h(cx, cz) + 1, cz] as [number, number, number] };
-  }, [amenity, h]);
+    const runs: P[][] = [];
+    let cur: P[] = [];
+    for (const p of loop) {
+      if (roadDist(p[0], p[1]) > 0.6 && pointInPoly(p[0], p[1], poly)) cur.push(p);
+      else { if (cur.length > 3) runs.push(cur); cur = []; }
+    }
+    if (cur.length > 3) runs.push(cur);
+    const path = runs.length ? mergeGeometries(runs.map((r) => ribbon(r, normals(r), 0.9, 0.09, h).toNonIndexed())) : null;
+    const pond = pondOf(amenity, roads);
+    // the name sits beside the pond, not on it
+    const lx = pond ? pond.cx : cx, lz = pond ? pond.cz + pond.r * 0.85 + 4 : cz;
+    return { lawn, path, pond, label: [lx, h(lx, lz) + 1.5, lz] as [number, number, number] };
+  }, [amenity, h, roads]);
+  useEffect(() => () => { lawn.dispose(); path?.dispose(); }, [lawn, path]);
   return (
     <group>
-      <mesh geometry={lawn} receiveShadow><meshStandardMaterial color="#8db866" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>
-      <mesh geometry={path} receiveShadow><meshStandardMaterial color="#d8cdb2" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>
-      {amenity.type === "park" && <Pond polygon={amenity.polygon as P[]} h={h} />}
+      <mesh geometry={lawn} receiveShadow><meshStandardMaterial color="#86ad5c" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} /></mesh>
+      {path && <mesh geometry={path} receiveShadow><meshStandardMaterial color="#cfc3a6" roughness={1} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-2} polygonOffsetUnits={-2} /></mesh>}
+      {amenity.type === "park" && pond && <Pond cx={pond.cx} cz={pond.cz} r={pond.r} h={h} />}
       {showLabels && (
         <Html position={label} center zIndexRange={[2, 0]} style={{ pointerEvents: "none" }}>
           <div className="placename">{amenity.name}</div>
@@ -242,7 +271,7 @@ export function Streets({ roads, amenities, heightAt: h }: { roads: Road[]; amen
           <div className="streetname">{r.name}</div>
         </Html>
       ))}
-      {amenities.map((a) => <Park key={a.id} amenity={a} h={h} />)}
+      {amenities.map((a) => <Park key={a.id} amenity={a} h={h} roads={roads} />)}
     </group>
   );
 }
