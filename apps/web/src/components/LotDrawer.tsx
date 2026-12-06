@@ -17,12 +17,15 @@ export function LotDrawer() {
   const [error, setError] = useState("");
   const [inquiryOpen, setInquiryOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  // phones: the sheet can shrink to its header so the house placed on the lot is not hidden behind it
+  const [collapsed, setCollapsed] = useState(false);
   const [est, setEst] = useState({ down: "20", years: "10", rate: "7" });
   const heading = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     setInquiryOpen(false);
     setCopied(false);
+    setCollapsed(false);
     setLot(null);
     setError("");
     if (selectedId == null) return;
@@ -66,7 +69,7 @@ export function LotDrawer() {
   };
 
   return (
-    <aside className="overlay drawer" aria-label="Lot details">
+    <aside className={`overlay drawer${collapsed ? " collapsed" : ""}`} aria-label="Lot details">
       {error && <p className="error" style={{ padding: 18 }}>{error}</p>}
       {!lot && !error && <div className="skeleton" aria-label="Loading lot"><div /><div /><div /><div /></div>}
       {lot && dims && (
@@ -79,6 +82,9 @@ export function LotDrawer() {
               {lot.notes?.toLowerCase().includes("corner") && <span className="tag">Corner</span>}
             </div>
             <button className="quiet close" aria-label="Close lot details" onClick={() => select(null)}><Icon name="x" /></button>
+            <button className="small ghost sheet-toggle" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
+              <Icon name={collapsed ? "expand" : "collapse"} />{collapsed ? "Show details" : "Hide details"}
+            </button>
           </div>
           <div className="drawer-body">
             <div className="facts">
@@ -132,7 +138,11 @@ export function LotDrawer() {
                           <strong>{m.name}</strong>
                           <div className="spec">{m.floorAreaSqm} sqm floor · {m.bedrooms} bed · {m.bathrooms} bath</div>
                           <div className="row">
-                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => setPreviewModel(on ? null : m.id)} disabled={!m.glbUrl}>
+                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => {
+                                setPreviewModel(on ? null : m.id);
+                                // on a phone, drop the sheet out of the way so the house can be seen
+                                if (!on && window.innerWidth < 720) setCollapsed(true);
+                              }} disabled={!m.glbUrl}>
                               <Icon name="home" />{on ? "On this lot" : "Place on lot"}
                             </button>
                             <button className="small quiet" onClick={() => setModalModel(m.id)} disabled={!m.glbUrl}><Icon name="cube" />3D</button>
