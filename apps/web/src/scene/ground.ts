@@ -1,7 +1,7 @@
 // The shape of the land: lots are graded to their elevation, the pad blends between them,
 // and low hills rise toward the edge of the site model.
-import type { Lot } from "../api";
-import { centroid, polyRadius } from "./geo";
+import type { Lot, Road } from "../api";
+import { centroid, pointInPoly, polyRadius, smoothLine } from "./geo";
 
 export interface SiteBounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
@@ -72,11 +72,71 @@ function makeGrade(lots: Lot[], b: SiteBounds) {
   };
 }
 
-export function makeGround(lots: Lot[], b: SiteBounds) {
+/**
+ * Roads are cut level across their width (with the footpaths) and run at a smoothed grade along their length.
+ * Returns, per 1 m cell, the road level and how strongly it overrides the land (1 under the road and paths,
+ * easing to 0 over a short embankment), so no slope of land can rise through the asphalt.
+ */
+function makeRoadBed(roads: Road[], lots: Lot[], grade: (x: number, z: number) => number, b: SiteBounds) {
+  if (!roads.length) return null;
+  const BANK = 7; // width of the slope from the road edge back to the natural grade
+  const pad = MARGIN + 6, x0 = Math.floor(b.minX - pad), z0 = Math.floor(b.minZ - pad);
+  const W = Math.ceil(b.maxX + pad) - x0 + 1, H = Math.ceil(b.maxZ + pad) - z0 + 1;
+  const level = new Float32Array(W * H), weight = new Float32Array(W * H), best = new Float32Array(W * H).fill(1e9);
+  // the bank never reaches under a lot: a lot keeps its own pad level
+  const onLot = new Uint8Array(W * H);
+  for (const l of lots) {
+    const xs = l.polygon.map((p) => p[0]), zs = l.polygon.map((p) => p[1]);
+    for (let z = Math.floor(Math.min(...zs)); z <= Math.ceil(Math.max(...zs)); z++) for (let x = Math.floor(Math.min(...xs)); x <= Math.ceil(Math.max(...xs)); x++)
+      if (x >= x0 && z >= z0 && x < x0 + W && z < z0 + H && pointInPoly(x, z, l.polygon)) onLot[(z - z0) * W + (x - x0)] = 1;
+  }
+  for (const r of roads) {
+    const line = smoothLine(r.points, 1);
+    // grade along the centre line, smoothed so the road has no bumps
+    const raw = line.map((p) => grade(p[0], p[1]));
+    const ys = raw.map((_, i) => {
+      let s = 0, n = 0;
+      for (let k = Math.max(0, i - 8); k <= Math.min(raw.length - 1, i + 8); k++) { s += raw[k]; n++; }
+      return s / n;
+    });
+    const flat = r.widthM / 2 + 3.4; // carriageway, kerb and footpath
+    const stamp = (cx: number, cz: number, y: number, inner: number) => {
+      const reach = inner + BANK;
+      for (let z = Math.floor(cz - reach); z <= Math.ceil(cz + reach); z++) for (let x = Math.floor(cx - reach); x <= Math.ceil(cx + reach); x++) {
+        if (x < x0 || z < z0 || x >= x0 + W || z >= z0 + H) continue;
+        const d = Math.hypot(x - cx, z - cz), k = (z - z0) * W + (x - x0);
+        if (d > reach || (onLot[k] && d > inner)) continue;
+        const w = 1 - smooth(inner, reach, d);
+        if (w > weight[k] || (w === weight[k] && d < best[k])) { weight[k] = w; level[k] = y; best[k] = d; }
+      }
+    };
+    line.forEach((p, i) => stamp(p[0], p[1], ys[i], flat));
+    if (r.endRadiusM) { const e = line[line.length - 1]; stamp(e[0], e[1], ys[ys.length - 1], r.endRadiusM + 3.4); }
+  }
+  const at = (arr: Float32Array, x: number, z: number) => {
+    const fx = x - x0, fz = z - z0;
+    if (fx < 0 || fz < 0 || fx >= W - 1 || fz >= H - 1) return null;
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j;
+    const a = arr[j * W + i], c = arr[j * W + i + 1], d = arr[(j + 1) * W + i], e = arr[(j + 1) * W + i + 1];
+    return a + (c - a) * u + (d - a) * v + (a - c - d + e) * u * v;
+  };
+  return (x: number, z: number, y: number) => {
+    const w = at(weight, x, z);
+    if (!w) return y;
+    // inside the bed use the level of the nearest road point (exact), on the bank ease toward the land
+    const fx = Math.round(x - x0), fz = Math.round(z - z0);
+    const lv = level[Math.min(H - 1, Math.max(0, fz)) * W + Math.min(W - 1, Math.max(0, fx))];
+    return y + (lv - y) * Math.min(1, w);
+  };
+}
+
+export function makeGround(lots: Lot[], b: SiteBounds, roads: Road[] = []) {
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const halfX = (b.maxX - b.minX) / 2 + MARGIN, halfZ = (b.maxZ - b.minZ) / 2 + MARGIN;
   const rect = { x0: b.minX - FLAT, x1: b.maxX + FLAT, z0: b.minZ - FLAT, z1: b.maxZ + FLAT };
-  const grade = makeGrade(lots, b);
+  const grade0 = makeGrade(lots, b);
+  const bed = makeRoadBed(roads, lots, grade0, b);
+  const grade = bed ? (x: number, z: number) => bed(x, z, grade0(x, z)) : grade0;
   /** Distance outside the graded pad, 0 inside it. */
   const outside = (x: number, z: number) => Math.hypot(Math.max(rect.x0 - x, 0, x - rect.x1), Math.max(rect.z0 - z, 0, z - rect.z1));
   const heightAt = (x: number, z: number) => {

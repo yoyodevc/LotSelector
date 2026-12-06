@@ -68,7 +68,7 @@ function makeDetailTexture() {
   return tex;
 }
 
-/** Ground material: lawn texture near the site, a quilt of fields with hedgerows further out. */
+/** Ground material: lawn texture near the site, open meadow, scrub and forested hills further out. */
 function makeGroundMaterial(tex: THREE.Texture, t: Ground) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 1 });
   m.onBeforeCompile = (sh) => {
@@ -97,28 +97,20 @@ function makeGroundMaterial(tex: THREE.Texture, t: Ground) {
           vec2 q = abs(vWorldG.xz - uSite.xy) / uSite.zw;
           float k = pow(pow(q.x, ${CORNER.toFixed(1)}) + pow(q.y, ${CORNER.toFixed(1)}), ${(1 / CORNER).toFixed(4)});
           float out_ = max(0.0, k - 1.0) * min(uSite.z, uSite.w);
-          float fields = smoothstep(14.0, 70.0, out_);
-          if (fields > 0.001) {
-            // fields: rotated grid of plots of varied size, each its own crop
-            float a = 0.42; mat2 R = mat2(cos(a), -sin(a), sin(a), cos(a));
-            vec2 p = R * vWorldG.xz;
-            vec2 sz = vec2(64.0, 41.0);
-            vec2 cell = floor(p / sz);
-            p.x += gh(vec2(cell.y, 7.0)) * sz.x; // stagger rows
-            cell = floor(p / sz);
-            vec2 f = fract(p / sz);
-            float h = gh(cell);
-            // mostly green: rice paddies, pasture and young crops, with the odd field of ripe grain
-            vec3 crop = h < 0.3 ? vec3(0.3, 0.52, 0.16) : h < 0.44 ? vec3(0.62, 0.6, 0.3) : h < 0.66 ? vec3(0.22, 0.42, 0.15) : h < 0.86 ? vec3(0.42, 0.58, 0.22) : vec3(0.36, 0.47, 0.2);
-            // crop rows in half the plots
-            float rows = step(0.5, gh(cell + 3.1)) * (0.5 + 0.5 * sin((p.y + p.x * 0.2) * 1.9));
-            crop *= 1.0 - 0.08 * rows * (1.0 - smoothstep(150.0, 400.0, out_));
-            // hedgerows along the plot edges
-            vec2 e = min(f, 1.0 - f) * sz;
-            float px = max(fwidth(p.x), fwidth(p.y));
-            float hedge = 1.0 - smoothstep(0.9, 0.9 + px * 1.5, min(e.x, e.y));
-            crop = mix(crop, vec3(0.16, 0.27, 0.12), hedge * 0.85);
-            diffuseColor.rgb = mix(diffuseColor.rgb, crop * (0.85 + 0.3 * diffuseColor.g), fields);
+          float wild = smoothstep(14.0, 70.0, out_);
+          if (wild > 0.001) {
+            // open country: meadow in soft drifts of fresher and drier grass, darker scrub where the woods are,
+            // and forested slopes higher up. No straight lines anywhere.
+            vec2 p = vWorldG.xz;
+            float m1 = gnz(p * 0.008) * 0.55 + gnz(p * 0.021 + 7.0) * 0.3 + gnz(p * 0.06 - 3.0) * 0.15;
+            float wood = smoothstep(0.52, 0.7, gnz(p * 0.0065 + 11.0) * 0.7 + gnz(p * 0.03) * 0.3);
+            vec3 meadow = mix(vec3(0.3, 0.47, 0.16), vec3(0.46, 0.5, 0.24), smoothstep(0.35, 0.8, m1));
+            vec3 scrub = vec3(0.14, 0.25, 0.1) * (0.85 + 0.3 * gnz(p * 0.09));
+            vec3 land = mix(meadow, scrub, wood);
+            // the hills and mountains: forest thickens with height
+            float high = smoothstep(18.0, 70.0, vWorldG.y + gnz(p * 0.01) * 20.0);
+            land = mix(land, vec3(0.12, 0.22, 0.1) * (0.8 + 0.4 * gnz(p * 0.02)), high * 0.85);
+            diffuseColor.rgb = mix(diffuseColor.rgb, land * (0.85 + 0.3 * diffuseColor.g), wild);
           }
         }`);
   };
@@ -250,30 +242,21 @@ function Vegetation({ t, built, streetTrees, density }: { t: Ground; built: Buil
     return out;
   }, [t, built, streetTrees, density]);
 
-  // the country around: trees along the hedgerows of the fields (same grid as the ground shader) and loose groves
+  // the country around: loose groves and lone trees in the meadows
   const country = useMemo(() => {
     const r = rng(19);
     const out: TreeSpot[] = [];
     const want = Math.round(340 * density);
-    const ca = Math.cos(0.42), sa = Math.sin(0.42), reach = Math.max(t.halfX, t.halfZ) + 520;
+    const reach = Math.max(t.halfX, t.halfZ) + 520;
     const add = (x: number, z: number, kind: TreeKind, s: number) => {
       const d = t.outside(x, z);
       if (d < 62 || Math.hypot(x - t.cx, z - t.cz) > reach) return;
       out.push({ x, y: t.heightAt(x, z) - 0.2, z, s, rot: r() * Math.PI * 2, tint: r(), kind });
     };
-    for (let guard = 0; out.length < want * 0.65 && guard < 4000; guard++) {
-      // a run of trees along one hedge: the hedges run along p.y = k * 41 in the rotated field grid
-      const row = Math.round((r() * 2 - 1) * reach / 41), px0 = (r() * 2 - 1) * reach, n = 3 + Math.floor(r() * 7);
-      const kx = t.cx * ca + t.cz * sa, ky = -t.cx * sa + t.cz * ca; // the site centre, in grid space
-      for (let i = 0; i < n; i++) {
-        const px = kx + px0 + i * (6 + r() * 4), py = Math.round(ky / 41) * 41 + row * 41 + (r() - 0.5) * 1.2;
-        add(ca * px - sa * py, sa * px + ca * py, r() < 0.15 ? "palm" : "broad", 0.9 + r() * 0.6);
-      }
-    }
     for (let guard = 0; out.length < want && guard < 20000; guard++) {
       const a = r() * Math.PI * 2, dist = 60 + Math.pow(r(), 1.4) * 460;
       const x = t.cx + Math.cos(a) * (t.halfX + dist), z = t.cz + Math.sin(a) * (t.halfZ + dist);
-      if (fbm(x * 0.012 - 2, z * 0.012 + 6, 3) < 0.56) continue; // groves, not a carpet
+      if (fbm(x * 0.012 - 2, z * 0.012 + 6, 3) < 0.56 && r() > 0.06) continue; // groves, with the odd lone tree
       add(x, z, r() < 0.12 ? "palm" : "broad", 0.9 + r() * 0.7);
     }
     return out;
