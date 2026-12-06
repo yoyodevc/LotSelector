@@ -173,7 +173,11 @@ export function LotDrawer() {
                           <strong>{m.name}</strong>
                           <div className="spec">{m.floorAreaSqm} sqm floor · {m.bedrooms} bed · {m.bathrooms} bath</div>
                           <div className="row">
-                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => setPreview(on ? "none" : m.id)} disabled={!m.glbUrl}>
+                            <button className={on ? "small" : "small ghost"} aria-pressed={on} onClick={() => {
+                                setPreview(on ? "none" : m.id);
+                                // on a phone, drop the sheet to its peek so the house can be seen
+                                if (!on && window.innerWidth < 720) setSheet("peek");
+                              }} disabled={!m.glbUrl}>
                               <Icon name="home" />{on ? "On this lot" : "Place on lot"}
                             </button>
                             <button className="small quiet" onClick={() => setModalModel(m.id)} disabled={!m.glbUrl}><Icon name="cube" />3D</button>

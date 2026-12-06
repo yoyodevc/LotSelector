@@ -74,3 +74,7 @@ export function makeGovernor(onChange: (dir: -1 | 1) => void) {
     }
   };
 }
+
+// Touch devices get a lighter 3D scene. Android GPUs (Adreno, Mali) drop the whole WebGL context
+// when one frame asks for too much memory or time, which leaves the map blank; iPhones are more forgiving.
+export const LOW_POWER = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || window.innerWidth < 720);

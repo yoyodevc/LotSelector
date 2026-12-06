@@ -181,7 +181,7 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   );
 }
 
-export function SiteScene({ project, models }: { project: Project; models: HM[] }) {
+export function SiteScene({ project, models, onFail }: { project: Project; models: HM[]; onFail?: () => void }) {
   const tier = useStore((s) => s.tier);
   const first = useMemo(() => {
     const t = initialTier();
@@ -220,6 +220,7 @@ export function SiteScene({ project, models }: { project: Project; models: HM[] 
           lost.current = setTimeout(() => {
             useStore.getState().setNotice("The 3D view stopped working on this device, so lots are shown as a list. Reload the page to try the map again.");
             useStore.getState().setMode("list");
+            onFail?.();
           }, 5000);
         });
         canvas.addEventListener("webglcontextrestored", () => {
