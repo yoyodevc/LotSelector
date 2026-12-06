@@ -131,6 +131,7 @@ Run these from `C:\Users\PC\LotSelector`:
 | `npm run web` | Starts the website on port 5173 |
 | `npm run setup` | First-time install, tables and demo data |
 | `npm run seed -w apps/api` | Resets all data to the demo data (deletes everything else) |
+| `npm run regrade -w apps/api` | Puts the Sunrise Hills lots on their hillside levels for the 3D map, keeping all other data |
 | `npm run typecheck` | Checks the code for type errors |
 | `npm test` | Runs the smoke tests (the API must be running) |
 
