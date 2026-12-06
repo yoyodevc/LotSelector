@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Block } from "../api";
 import { useStore } from "../store";
+import { LOW_POWER } from "./quality";
 import type { BuiltMask, P } from "./geo";
 import { Forest, NeighbourHouses, type HouseSpot, type TreeKind, type TreeSpot } from "./Forest";
 
@@ -243,7 +244,7 @@ function Grass({ t, built }: { t: T; built: BuiltMask }) {
   const items = useMemo(() => {
     const r = rng(21);
     const out: { x: number; y: number; z: number; s: number; rot: number; tone: number }[] = [];
-    const COUNT = 26000, reach = 130;
+    const COUNT = LOW_POWER ? 12000 : 26000, reach = 130;
     let guard = 0;
     while (out.length < COUNT && guard++ < COUNT * 12) {
       const x = t.rect.x0 - reach + r() * (t.rect.x1 - t.rect.x0 + reach * 2);
