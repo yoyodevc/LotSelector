@@ -6,7 +6,7 @@ import type { Project, HouseModel as HM } from "../api";
 import { useStore, type Tier } from "../store";
 import { Lots, LIFT } from "./Lots";
 import { CameraRig } from "./CameraRig";
-import { BuiltHouses, HouseLoading, HouseMeshes, SelectedHouse, builtModelFor, effectiveModel, pickBoxOf, planHouse, useHouseAssets } from "./Houses";
+import { BuiltHouses, HouseLoading, HouseMeshes, SelectedHouse, builtModelFor, effectiveModel, pickBoxOf, planHouse, useHouseAssets } from "./HouseViews";
 import { Terrain, SiteRoads } from "./Terrain";
 import { Streets, streetTreeSpots, streetLampSpots } from "./Streets";
 import { StreetLamps } from "./Lamps";

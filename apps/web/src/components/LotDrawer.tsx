@@ -3,7 +3,7 @@ import { fetchLot, formatPrice, type LotDetail } from "../api";
 import { useStore, lotDims, fmtM } from "../store";
 import { InquiryModal } from "./InquiryModal";
 import { Icon } from "./Icon";
-import { effectiveModel } from "../scene/Houses";
+import { effectiveModel } from "../scene/HouseViews";
 import { houseIfLoaded, placeOnLot } from "../scene/houses";
 
 function monthly(price: number, downPct: number, years: number, ratePct: number) {
