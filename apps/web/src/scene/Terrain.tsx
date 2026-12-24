@@ -77,6 +77,17 @@ export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[]): Tree[]
     const kind: Kind = forest < 0.45 && r() < 0.35 ? "shrub" : r() < 0.14 ? "palm" : r() < 0.18 ? "flame" : r() < 0.35 ? "rain" : "broad";
     tree(x, z, kind, kind === "shrub" ? 0.8 + r() * 0.9 : kind === "palm" ? 0.85 + r() * 0.3 : 0.6 + r() * 0.5);
   }
+  // clumps on the open ground between the lots, kept back far enough that no lot is hidden from the south
+  const clear = (x: number, z: number) => { for (const d of [4, 9]) for (let a = 0; a < 8; a++) if (built(x + Math.cos(a * 0.785) * d, z + Math.sin(a * 0.785) * d)) return false; return !built(x, z) && !built(x, z - 14) && !built(x - 5, z - 13) && !built(x + 5, z - 13); };
+  for (let i = 0, made = 0; i < 5000 && made < 170; i++) {
+    const x = t.cx + (r() * 2 - 1) * (t.halfX + 10), z = t.cz + (r() * 2 - 1) * (t.halfZ + 10);
+    if (t.outside(x, z) > 16 || fbm(x * 0.045 + 3, z * 0.045 + 7, 2) < 0.5 || !clear(x, z)) continue;
+    if (out.some((q) => Math.hypot(q.x - x, q.z - z) < (q.kind === "shrub" ? 2 : 6))) continue;
+    const k = r();
+    if (k < 0.45) tree(x, z, "shrub", 0.8 + r() * 1.1);
+    else tree(x, z, k < 0.55 ? "flame" : k < 0.7 ? "rain" : "broad", 0.5 + r() * 0.4);
+    made++;
+  }
   for (const [x, z] of streetTrees) tree(x, z, "palm", 0.72 + r() * 0.16);
   return out;
 }

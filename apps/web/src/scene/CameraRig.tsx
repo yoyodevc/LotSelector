@@ -62,11 +62,15 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const lastView = useRef(view.n);
   const reduced = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const free = useRef({ x: 0, y: 0, w: 1, h: 1, W: 1, H: 1 });
-  const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
+  const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0, sky: 0 });
   const saved = useRef<Goal | null>(null);
   const maxDistance = useRef(overview.radius * 5);
   /** the opening camera sweep: eased in spherical coordinates around the site, so it arcs instead of cutting across */
   const intro = useRef<{ from: THREE.Spherical; to: THREE.Spherical; target: THREE.Vector3; t0: number; dur: number } | null>(null);
+
+  /** At a low angle the picture slides down so the skyline and the sky get the top of the frame. Share of the height, by pitch. */
+  const skyShift = (dirY: number) => (portraitNow() ? 0.13 : 0.17) * (1 - THREE.MathUtils.smoothstep(dirY, 0.34, 0.62));
+  const portraitNow = () => free.current.h > free.current.w * 1.15;
 
   /** Tangents of the half angles of the free area, as seen from the (shifted) optical centre. */
   const halfTans = () => {
@@ -75,7 +79,8 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   };
   /** Closest distance along dir at which every point lands inside the free area. */
   const fitPoints = (points: THREE.Vector3[], target: THREE.Vector3, dir: THREE.Vector3, margin = 0.9) => {
-    const { v, h } = halfTans();
+    const { v: v0, h } = halfTans();
+    const v = v0 * (1 - 2 * skyShift(dir.y) * (free.current.H / Math.max(1, free.current.h)));
     const fwd = dir.clone().negate();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
@@ -108,12 +113,13 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     const target = new THREE.Vector3(overview.x, 0, overview.z);
     // look along the short side of the site when the free area is tall (phones), along the long side otherwise
     const wide = bounds.maxX - bounds.minX >= bounds.maxZ - bounds.minZ;
-    const portrait = free.current.h > free.current.w * 1.15;
-    // a low, cinematic angle that shows the horizon on wide screens; steeper on phones so the site fills the height
-    const up = portrait ? 0.95 : 0.46;
-    const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, 0.32)).normalize();
-    const d = fitPoints(corners, target, dir, portrait ? 0.88 : 0.94);
-    maxDistance.current = Math.max(d * 1.5, 160);
+    const portrait = portraitNow();
+    // a low, cinematic angle with the city and the bay behind the lots; steeper on phones so the site fills the height
+    const up = portrait ? 0.66 : 0.36;
+    // the side the city frame opens to: over the lots toward downtown (see city/frame.ts), or along the site on a tall screen
+    const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, wide ? 0.32 : -0.32)).normalize();
+    const d = fitPoints(corners, target, dir, portrait ? 0.9 : 0.96);
+    maxDistance.current = Math.max(d * 2.6, 420);
     return { target, pos: target.clone().addScaledVector(dir, d) };
   };
 
@@ -209,7 +215,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     // turn the short way round
     while (from.theta - to.theta > Math.PI) from.theta -= Math.PI * 2;
     while (to.theta - from.theta > Math.PI) from.theta += Math.PI * 2;
-    intro.current = { from, to, target: g.target, t0: -1, dur: 3.4 };
+    intro.current = { from, to, target: g.target, t0: -1, dur: 5.2 };
     invalidate();
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -332,13 +338,15 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     // ease the optical centre toward the middle of the free area
     const o = offset.current;
     const f = free.current;
-    if (o.x !== o.tx || o.y !== o.ty || cam.view?.fullWidth !== f.W || cam.view?.fullHeight !== f.H) {
+    const aim = cam.position.y - c.target.y, sky = showroom ? 0 : f.H * skyShift(aim / Math.max(1, cam.position.distanceTo(c.target)));
+    if (o.x !== o.tx || o.y !== o.ty || Math.abs(sky - o.sky) > 0.2 || cam.view?.fullWidth !== f.W || cam.view?.fullHeight !== f.H) {
       const k = reduced || showroom || !started.current ? 1 : 1 - Math.pow(0.0015, Math.min(dt, 0.05));
       o.x += (o.tx - o.x) * k;
       o.y += (o.ty - o.y) * k;
       if (Math.abs(o.tx - o.x) < 0.3) o.x = o.tx;
       if (Math.abs(o.ty - o.y) < 0.3) o.y = o.ty;
-      if (f.W > 1 && f.H > 1) cam.setViewOffset(f.W, f.H, -o.x, -o.y, f.W, f.H);
+      o.sky = sky;
+      if (f.W > 1 && f.H > 1) cam.setViewOffset(f.W, f.H, -o.x, -(o.y + o.sky), f.W, f.H);
       if (o.x !== o.tx || o.y !== o.ty) invalidate();
     }
     if (showroom) { if (c.autoRotate) invalidate(); return; }

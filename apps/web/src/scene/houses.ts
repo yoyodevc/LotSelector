@@ -11,8 +11,12 @@ import { centroid, distToEdges, lotFacing, pointInPoly } from "./geo";
 import { looksLikeGlass, registerWindow } from "./glow";
 
 export interface HousePart { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }
+/** Where a driveway or path meets the house: middle and front face in the house's own metres, and its width. */
+export interface YardSpot { x: number; z: number; w: number }
 export interface HouseAsset {
   url: string;
+  /** optional hints a model can carry in its node extras: { yard: { drive, path } } */
+  yard?: { drive?: YardSpot; path?: YardSpot };
   parts: HousePart[];
   /** width (x), height (y) and depth (z) in meters after normalising */
   size: THREE.Vector3;
@@ -150,7 +154,10 @@ function normalise(url: string, scene: THREE.Object3D): HouseAsset {
   // origin to the centre of the footprint, base on the ground, then to meters
   const m = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-centre.x, -box.min.y, -centre.z));
   for (const p of parts) { p.geometry.applyMatrix4(m); p.geometry.computeBoundingBox(); p.geometry.computeBoundingSphere(); }
-  return { url, parts, size: size.multiplyScalar(s), placeholder: false, warnings };
+  let yard: HouseAsset["yard"];
+  scene.traverse((o) => { if (o.userData?.yard) yard = o.userData.yard; });
+  const spot = (q?: YardSpot) => (q && [q.x, q.z, q.w].every(Number.isFinite) ? { x: (q.x - centre.x) * s, z: (q.z - centre.z) * s, w: q.w * s } : undefined);
+  return { url, parts, yard: yard && { drive: spot(yard.drive), path: spot(yard.path) }, size: size.multiplyScalar(s), placeholder: false, warnings };
 }
 
 /** A plain block with a pitched roof, used when a model file cannot be shown. */

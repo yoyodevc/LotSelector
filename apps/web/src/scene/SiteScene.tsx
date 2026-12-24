@@ -17,6 +17,7 @@ import { Homes } from "./city/Homes";
 import { Sea } from "./city/Sea";
 import { Trees } from "./city/Trees";
 import { Traffic } from "./city/Traffic";
+import { GardenViews, planEntrances, planGardens } from "./city/Gardens";
 import { maskTexture } from "./city/landmap";
 import { Streets, streetTreeSpots, streetLampSpots } from "./Streets";
 import { StreetLamps } from "./Lamps";
@@ -143,7 +144,6 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   const surface = useMemo(() => makeSurface(ground, LOW_POWER), [ground]);
   const streetTrees = useMemo(() => streetTreeSpots(roads), [roads]);
   const lamps = useMemo(() => streetLampSpots(roads, streetTrees), [roads, streetTrees]);
-  const trees = useMemo(() => ({ near: [...siteTrees(ground, built, streetTrees), ...city.trees.filter((t) => t.near)], far: city.trees.filter((t) => !t.near) }), [ground, built, streetTrees, city]);
   const hasRoads = !!project.roads?.length;
   const grassProps = useMemo(() => ({ ground, built, size: q.grass }), [ground, built, q.grass]);
   const light = useMemo(() => daylightAt(hour), [hour]);
@@ -189,6 +189,15 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
     [builtPlans, selectedPlan, showHouses],
   );
 
+  // gardens of the lots that already have a house: worked out for all of them, so selecting one rebuilds nothing
+  const gardens = useMemo(
+    () => planGardens(lots.flatMap((l) => { const a = asset(builtModels.get(l.id)?.glbUrl); return a ? [planHouse(l, a)] : []; }), city.field, surface.at),
+    [lots, builtModels, assetsReady, city, surface], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const entrances = useMemo(() => planEntrances(roads, surface.at), [roads, surface]);
+  const trees = useMemo(() => ({ near: [...siteTrees(ground, built, streetTrees), ...city.trees.filter((t) => t.near), ...(showHouses ? gardens.trees : [])], far: city.trees.filter((t) => !t.near) }), [ground, built, streetTrees, city, gardens, showHouses]);
+  const parked = useMemo(() => [...city.parked, ...(showHouses ? gardens.cars : [])], [city, gardens, showHouses]);
+
   const modalAsset = asset(modalModel?.glbUrl);
   const showroom = useMemo(
     () => (modalAsset ? { x: overview.x, y: modalAsset.size.y * 0.45, z: overview.z, radius: modalAsset.size.length() / 2 } : null),
@@ -205,11 +214,12 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
         <Land ground={ground} plan={city} mask={mask} surface={surface} light={LOW_POWER} />
         <Buildings masses={city.masses} slabs={city.slabs} beacons={city.beacons} />
         <Sea ground={ground} plan={city} mask={mask} mirror={q.mirror} light={LOW_POWER} />
-        <Traffic plan={city} roads={roads} heightAt={surface.at} sea={ground.sea} count={q.cars} />
+        <Traffic plan={city} parked={parked} roads={roads} heightAt={surface.at} sea={ground.sea} count={q.cars} />
         <Homes spots={city.houses} heightAt={surface.at} />
         <Trees near={trees.near} far={trees.far} light={LOW_POWER} share={q.trees} />
         {hasRoads ? <Streets roads={roads} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
         {hasRoads && <StreetLamps spots={lamps} heightAt={ground.heightAt} night={light.night} />}
+        <GardenViews gardens={gardens} entrances={entrances} name={project.name} night={light.night} visible={showHouses} />
         <Lots lots={lots} pickBoxes={pickBoxes} grass={grassProps} />
         <BuiltHouses plans={builtPlans} visible={showHouses} />
         {selectedPlan && <SelectedHouse key={`${selectedPlan.lot.id}-${selectedPlan.asset.url}`} plan={selectedPlan} animate={animateIn} />}
@@ -226,7 +236,7 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
       )}
 
       <CameraRig focus={focus} overview={overview} bounds={bounds} lots={lots} roads={roads} heightAt={ground.heightAt} showroom={showroom} ready={ready} />
-      <ShadowKeeper watch={[builtPlans, selectedPlan, showroom, light, q.shadows, q.shadowMap, showHouses, q.trees]} />
+      <ShadowKeeper watch={[builtPlans, selectedPlan, showroom, light, q.shadows, q.shadowMap, showHouses, q.trees, gardens]} />
       <SizeSync />
       {!TIER_FORCED && <Governor />}
       <ReadySignal when={assetsReady} />

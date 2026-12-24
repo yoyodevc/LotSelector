@@ -171,7 +171,7 @@ class Builder {
   downpipe(x: number, z: number, y: number) { this.box("trim", x, 0, z, 0.09, y, 0.09); }
 }
 
-function toGlb(b: Builder, mats: Record<MatName, Mat>): Buffer {
+function toGlb(b: Builder, mats: Record<MatName, Mat>, yard: Yard): Buffer {
   const names = (Object.keys(b.tris) as MatName[]).filter((k) => b.tris[k].length);
   const bin: Buffer[] = [];
   const views: any[] = [], accessors: any[] = [], prims: any[] = [];
@@ -202,7 +202,7 @@ function toGlb(b: Builder, mats: Record<MatName, Mat>): Buffer {
   const binBuf = Buffer.concat(bin);
   const json = {
     asset: { version: "2.0", generator: "lot-selector-demo-houses" },
-    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "house" }], meshes: [{ primitives: prims }],
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0, name: "house", extras: { yard } }], meshes: [{ primitives: prims }],
     materials: names.map((m) => ({ name: m, doubleSided: true, pbrMetallicRoughness: { baseColorFactor: [...mats[m].color, 1], metallicFactor: mats[m].metal ?? 0, roughnessFactor: mats[m].rough } })),
     accessors, bufferViews: views, buffers: [{ byteLength: binBuf.length }],
   };
@@ -352,7 +352,15 @@ function build(kind: HouseKind) {
   return b;
 }
 
-export const makeHouseGlb = (kind: HouseKind, p: Palette): Buffer => toGlb(build(kind), matsFor(p));
+/** Where the driveway and the front path meet the house (middle, front face, width), so the map can lay them out on a lot. */
+interface Yard { drive: { x: number; z: number; w: number }; path: { x: number; z: number; w: number } }
+const YARD: Record<HouseKind, Yard> = {
+  cottage: { drive: { x: 2.55, z: 4.75, w: 2.8 }, path: { x: -1.75, z: 6.35, w: 1.5 } },
+  family: { drive: { x: -6.5, z: 3.65, w: 3.4 }, path: { x: -0.95, z: 6.2, w: 1.6 } },
+  villa: { drive: { x: 3.0, z: 9.75, w: 4.4 }, path: { x: -2.0, z: 6.8, w: 2.2 } },
+};
+
+export const makeHouseGlb = (kind: HouseKind, p: Palette): Buffer => toGlb(build(kind), matsFor(p), YARD[kind]);
 
 /** Smallest valid PNG writer: 8-bit RGB. */
 function png(w: number, h: number, rgb: Uint8Array): Buffer {

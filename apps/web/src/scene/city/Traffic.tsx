@@ -129,7 +129,7 @@ function ParkedCars({ list, geometries, material }: { list: Parked[]; geometries
 
 interface Car { lane: Lane; dir: 1 | -1; off: number; s: number; v: number; kind: number; color: number }
 
-export function Traffic({ plan, roads, heightAt, sea, count }: { plan: CityPlan; roads: SceneRoad[]; heightAt: (x: number, z: number) => number; sea: number; count: number }) {
+export function Traffic({ plan, parked, roads, heightAt, sea, count }: { plan: CityPlan; parked: Parked[]; roads: SceneRoad[]; heightAt: (x: number, z: number) => number; sea: number; count: number }) {
   const geometries = useMemo(() => [0, 1, 2, 3].map(carGeometry), []);
   const materials = useMemo(() => ({ parked: carMaterial(false), moving: carMaterial(true), beam: beamMaterial(), beams: beamGeometry() }), []);
   useEffect(() => () => { geometries.forEach((g) => g.dispose()); Object.values(materials).forEach((m) => m.dispose()); }, [geometries, materials]);
@@ -200,7 +200,7 @@ export function Traffic({ plan, roads, heightAt, sea, count }: { plan: CityPlan;
   });
   return (
     <group>
-      <ParkedCars list={plan.parked} geometries={geometries} material={materials.parked} />
+      <ParkedCars list={parked} geometries={geometries} material={materials.parked} />
       {meshes.bodies.map((m, i) => (m.count ? <primitive key={i} object={m} /> : null))}
       <primitive object={meshes.beams} />
     </group>
