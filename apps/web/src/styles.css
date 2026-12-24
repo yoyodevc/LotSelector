@@ -91,7 +91,7 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-w
 .statuslist label + label { border-top: 1px solid var(--line); }
 .statuslist label:hover { background: var(--sunk); }
 .statuslist input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-.statuslist .count { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.statuslist .count { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); background: none; padding: 0; }
 .statuslist label.off { color: var(--faint); }
 .range-field { display: flex; flex-direction: column; gap: 6px; }
 .range-field .row { justify-content: space-between; }

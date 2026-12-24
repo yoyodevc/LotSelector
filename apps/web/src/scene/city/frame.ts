@@ -31,7 +31,7 @@ export function makeFrame(b: SiteBounds): CityFrame {
     cx, cz, wide, hu, hv,
     toUV: wide ? (x, z) => [x - cx, cz - z] : (x, z) => [cz - z, cx - x],
     toXZ: wide ? (u, v) => [cx + u, cz - v] : (u, v) => [cx - v, cz - u],
-    core: { u: -hu - 130, v: hv + 640, r: 250 },
+    core: { u: -hu - 150, v: hv + 820, r: 250 },
   };
 }
 
@@ -45,7 +45,7 @@ export const smin = (a: number, b: number, k: number) => {
 export function makeCoast(f: CityFrame) {
   const near = (u: number, v: number) => {
     const n1 = (fbm(u * 0.0042 + 3.3, 7.7, 3) - 0.5) * 120, n2 = (fbm(v * 0.0042 - 9.1, 2.2, 3) - 0.5) * 130;
-    const front = f.hv + 960 + smooth(f.hu + 60, f.hu + 420, u) * 760 - smooth(f.hu + 700, f.hu + 1500, u) * 300 + n1;
+    const front = f.hv + 1150 + smooth(f.hu + 60, f.hu + 420, u) * 620 - smooth(f.hu + 700, f.hu + 1500, u) * 300 + n1;
     const left = -(f.hu + 455 + n2 + Math.max(0, -v - f.hv - 100) * 0.55);
     return smin(front - v, u - left, 210);
   };

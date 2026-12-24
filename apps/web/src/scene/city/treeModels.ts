@@ -109,13 +109,13 @@ export function treeGeometry(kind: Kind, seed: number, full: number) {
   const p = new Plant(), r = rng(seed * 7919 + 13), bark = new THREE.Color(kind === "palm" ? "#8d7b66" : "#5d4a3a");
   const n = (k: number) => Math.max(8, Math.round(k * full));
   if (kind === "shrub") {
-    crown(p, r, [{ c: V(0, 0.55, 0), r: V(0.85, 0.62, 0.85) }, { c: V(0.55, 0.4, 0.3), r: V(0.5, 0.42, 0.5) }], n(22), 0.8, UV.broad, ["#6f9a3f", "#5a8536"], r() < 0.5 ? { colors: ["#e0559a", "#f2f0e6"], share: 0.22 } : undefined);
+    crown(p, r, [{ c: V(0, 0.55, 0), r: V(0.85, 0.62, 0.85) }, { c: V(0.55, 0.4, 0.3), r: V(0.5, 0.42, 0.5) }], n(22), 0.8, UV.broad, ["#566d34", "#48602c"], r() < 0.5 ? { colors: ["#e0559a", "#f2f0e6"], share: 0.22 } : undefined);
     return p.done();
   }
   if (kind === "palm") {
     const lean = V(1.1 + r() * 0.9, 0, (r() - 0.5) * 0.9), H = 9.6, at = (t: number) => V(lean.x * t * t, H * t, lean.z * t * t), segs = full > 0.6 ? 7 : 4;
     for (let i = 0; i < segs; i++) p.limb(at(i / segs), at((i + 1) / segs), 0.27 - (0.11 * i) / segs + (i ? 0 : 0.08), 0.27 - (0.11 * (i + 1)) / segs, i % 2 ? bark : bark.clone().multiplyScalar(0.86), full > 0.6 ? 7 : 5);
-    const top = at(1), fr = full > 0.6 ? 19 : 13, S = full > 0.6 ? 6 : 4, green = new THREE.Color("#7fa244"), old = new THREE.Color("#a39a52");
+    const top = at(1), fr = full > 0.6 ? 19 : 13, S = full > 0.6 ? 6 : 4, green = new THREE.Color("#667d3c"), old = new THREE.Color("#8f834c");
     for (let f = 0; f < fr; f++) {
       const yaw = f * 2.39996 + r() * 0.3, age = f / fr, up = 1.05 - age * 1.35 + r() * 0.12, L = 4.3 + r() * 0.9, droop = 0.85 + age * 0.35;
       const dir = V(Math.cos(yaw), 0, Math.sin(yaw)), side = V(-dir.z, 0, dir.x), tone = green.clone().lerp(old, Math.max(0, age - 0.75) * 2.4);
@@ -148,7 +148,7 @@ export function treeGeometry(kind: Kind, seed: number, full: number) {
       clumps.push({ c: tip, r: V(1.65 + r() * 0.5, 1.4 + r() * 0.4, 1.65 + r() * 0.5) });
     }
   }
-  if (wide) { clumps.push({ c: V(0, 7.35, 0), r: V(3.2, 1.15, 3.2) }); crown(p, r, clumps, n(118), 2.5, UV.fine, kind === "flame" ? ["#7c9a3c", "#6d8f38"] : ["#6c8f3a", "#5c8033", "#7d9c45"], kind === "flame" ? { colors: ["#ef4a1f", "#f26a26", "#d93a1c"], share: 0.62 } : undefined); }
-  else { clumps.push({ c: V(0.1, 6.9, 0), r: V(1.9, 1.6, 1.9) }, { c: V(0, 5.3, 0), r: V(2.3, 1.7, 2.3) }); crown(p, r, clumps, n(96), 2.05, UV.broad, ["#5f8a36", "#4f7a30", "#6d963f", "#587f34"]); }
+  if (wide) { clumps.push({ c: V(0, 7.35, 0), r: V(3.2, 1.15, 3.2) }); crown(p, r, clumps, n(118), 2.5, UV.fine, kind === "flame" ? ["#5f7236", "#54682f"] : ["#556a33", "#4a5f2d", "#65773c"], kind === "flame" ? { colors: ["#c94423", "#d05c2b", "#b0361f"], share: 0.46 } : undefined); }
+  else { clumps.push({ c: V(0.1, 6.9, 0), r: V(1.9, 1.6, 1.9) }, { c: V(0, 5.3, 0), r: V(2.3, 1.7, 2.3) }); crown(p, r, clumps, n(96), 2.05, UV.broad, ["#4c632f", "#415728", "#596f37", "#465c2d"]); }
   return p.done();
 }

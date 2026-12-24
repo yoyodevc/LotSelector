@@ -34,11 +34,12 @@ export interface CityPlan {
 }
 
 export const WALLS = ["#efe7d8", "#e6dccb", "#f3f0ea", "#d9d4c8", "#e9d9bf", "#cfd6d8", "#dcc9b0", "#f0ead9", "#c9cfc4", "#e4c8ae"];
-export const ROOFS = ["#7a3b2e", "#8c4a36", "#4a4f55", "#5b3f35", "#3e4a4c", "#96573c", "#6a6d6c", "#2f4a44", "#7d6a58", "#a0492f"];
+export const ROOFS = ["#6f4337", "#7f5243", "#4d5156", "#5a453c", "#444e50", "#86604c", "#6e706e", "#3a4e49", "#7c6e60", "#8a4c3a"];
 const CONCRETE: [number, number, number][] = [[0.78, 0.76, 0.72], [0.86, 0.84, 0.8], [0.66, 0.65, 0.63], [0.8, 0.72, 0.62], [0.72, 0.62, 0.54], [0.9, 0.9, 0.88], [0.58, 0.62, 0.66]];
 const GLASS: [number, number, number][] = [[0.3, 0.42, 0.5], [0.22, 0.34, 0.42], [0.36, 0.46, 0.48], [0.26, 0.38, 0.4], [0.42, 0.46, 0.5], [0.2, 0.28, 0.36]];
 
-export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], light: boolean): CityPlan {
+export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], detail: number): CityPlan {
+  const light = detail < 2, tiny = detail === 0;
   const f = g.frame, net = makeStreets(f);
   const { hu, hv, core } = f, coast = net.coast, density = net.density;
   const mid = f.toXZ(40, 480), half = Math.max(1420, hu + 1230, hv + 1270);
@@ -47,15 +48,17 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   const nearRect: MapRect = { x0: f.cx - nh, z0: f.cz - nh, size: nh * 2 };
   const field = makeRoadField(net.streets, roads, rect, light ? 1024 : 2048);
   const woods = makeWoods(g);
-  const paintFar = paintCanvas(rect, light ? 1024 : 2048), paintNear = paintCanvas(nearRect, light ? 1024 : 2048);
+  const paintFar = paintCanvas(rect, tiny ? 768 : light ? 1024 : 2048), paintNear = paintCanvas(nearRect, light ? 1024 : 2048);
   const both = [paintFar.g, paintNear.g];
   const r = rng(20261);
   const pick = <T,>(a: readonly T[]) => a[Math.floor(r() * a.length) % a.length];
   const Y = g.heightAt;
 
   const masses: Mass[] = [], slabs: Slab[] = [], houses: HouseSpot[] = [], trees: Tree[] = [], parked: Parked[] = [], beacons: Beacon[] = [];
+  /** The painted maps a spot shows up in: the sharp one near the site, the wide one beyond. */
+  const near2 = (q: { x: number; z: number }) => (Math.max(Math.abs(q.x - f.cx), Math.abs(q.z - f.cz)) < nh - 12 ? [paintNear.g] : [paintFar.g]);
   const nearSite = (x: number, z: number) => { const [u, v] = f.toUV(x, z); return Math.max(Math.abs(u) - hu, Math.abs(v) - hv); };
-  const tree = (x: number, z: number, kind: Kind, s: number) => trees.push({ x, y: Y(x, z) - 0.15, z, s, kind, tint: r(), near: g.outside(x, z) < (light ? 24 : 46) });
+  const tree = (x: number, z: number, kind: Kind, s: number) => trees.push({ x, y: Y(x, z) - 0.15, z, s, kind: kind === "flame" && r() < 0.62 ? "rain" : kind, tint: r(), near: !tiny && g.outside(x, z) < (light ? 24 : 46) });
 
   /** Footprint in frame metres to a mass in the world. */
   const mass = (u: number, v: number, wu: number, dv: number, y: number, h: number, style: number, color: [number, number, number], o: Partial<Mass> = {}) => {
@@ -93,11 +96,13 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   const hero = new Map(heroes.slice(0, 4).map((h, i) => [`${h.u},${h.v}`, i]));
 
   const rooftop = (u: number, v: number, wu: number, dv: number, y: number, tall: boolean) => {
+    if (tiny) return;
     const grey: [number, number, number] = [0.55, 0.55, 0.54];
     mass(u + (r() - 0.5) * wu * 0.3, v + (r() - 0.5) * dv * 0.2, wu * (0.3 + r() * 0.2), dv * (0.3 + r() * 0.25), y, 3 + r() * 3, STYLE.plain, grey);
     if (!light || tall) for (let k = 0; k < 2 + r() * 3; k++) mass(u + (r() - 0.5) * wu * 0.75, v + (r() - 0.5) * dv * 0.75, 1.6 + r() * 2.4, 1.6 + r() * 2, y, 1.2 + r() * 1.4, STYLE.plain, grey);
   };
   const balconies = (m: Mass, floor: number, from: number, out = 1.3) => {
+    if (tiny) return;
     for (let y = m.y + from; y < m.y + m.h - 2; y += floor) slabs.push({ x: m.x, y, z: m.z, w: m.w + out * 2, d: m.d + out * 2, rot: m.rot });
   };
 
@@ -142,7 +147,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
     }
     if (r() < 0.07 && rho > 0.25) {
       // a city square
-      paint(uu, v, W, D, "#7f9a56"); paint(uu, v, W, 4, "#cdbfa2"); paint(uu, v, 4, D, "#cdbfa2");
+      paint(uu, v, W, D, "#6d8049"); paint(uu, v, W, 4, "#cdbfa2"); paint(uu, v, 4, D, "#cdbfa2");
       for (let k = 0; k < 26; k++) { const a = (r() - 0.5) * W, b = (r() - 0.5) * D; if (Math.abs(a) > 4 && Math.abs(b) > 4) tree(...f.toXZ(uu + a, v + b), r() < 0.3 ? "flame" : "broad", 0.8 + r() * 0.5); }
       continue;
     }
@@ -185,12 +190,12 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
     if (k !== "park" && k !== "school") continue;
     const [wu, wv] = net.warp(c.u, c.v), W = COL - 20, D = ROW - 18;
     if (k === "park") {
-      paint(wu, wv, W, D, "#7d9a50");
+      paint(wu, wv, W, D, "#6c7f4a");
       paint(wu - W * 0.2, wv, 28, 15, "#3f7d6b"); paint(wu - W * 0.2, wv, 0.4, 15, "#f2efe4"); // a basketball court
       paint(wu + W * 0.05, wv, 3, D, "#cbbd9f"); paint(wu, wv - D * 0.36, W, 2.6, "#cbbd9f");
       for (let q = 0; q < 24; q++) { const a = (r() - 0.5) * W, b = (r() - 0.5) * D; if (Math.abs(a + W * 0.2) < 17 && Math.abs(b) < 11) continue; tree(...f.toXZ(wu + a, wv + b), r() < 0.22 ? "flame" : r() < 0.4 ? "rain" : "broad", 0.75 + r() * 0.6); }
     } else {
-      paint(wu, wv, W, D, "#a5a78f"); paint(wu + W * 0.2, wv, 58, 38, "#6f9a48");
+      paint(wu, wv, W, D, "#a5a78f"); paint(wu + W * 0.2, wv, 58, 38, "#62803f");
       paint(wu + W * 0.2, wv, 0.6, 38, "#eeeeea"); 
       const y = Math.min(Y(...f.toXZ(wu - W * 0.3, wv - D * 0.3)), Y(...f.toXZ(wu - W * 0.3, wv + D * 0.3))) - 0.3;
       mass(wu - W * 0.34, wv, 12, D * 0.86, y, 10.5, STYLE.ribbon, CONCRETE[1]);
@@ -202,7 +207,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   }
 
   // ---------- homes along the streets ----------
-  const reach = light ? 330 : 1200;
+  const reach = tiny ? 210 : light ? 330 : 1200;
   const taken: { x: number; z: number }[] = [];
   const grid = new Map<string, { x: number; z: number }[]>();
   const clash = (x: number, z: number, d: number) => {
@@ -228,7 +233,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
         if (r() < edge * 0.75 || clash(x, z, 14.2)) continue;
         claim(x, z);
         const rot = Math.atan2(-p.nx * side, -p.nz * side); // the front (+z) faces the street
-        const near = out < (light ? 40 : 110);
+        const near = out < (tiny ? 0 : light ? 40 : 110);
         const w = 5.2, sample = [[-w, -w], [w, -w], [w, w], [-w, w]].map(([a, b]) => Y(x + a, z + b));
         const y = Math.max(...sample) * 0.55 + Math.min(...sample) * 0.45;
         houses.push({ x, y, z, rot, variant: Math.floor(r() * 5), wall: Math.floor(r() * WALLS.length), roof: Math.floor(r() * ROOFS.length), seed: r(), near });
@@ -236,7 +241,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
         for (const c of both) {
           c.save();
           c.translate(x, z); c.rotate(-rot);
-          const hue = 78 + r() * 18, sat = 26 + r() * 16, lum = 31 + r() * 9;
+          const hue = 66 + r() * 26, sat = 18 + r() * 16, lum = 25 + r() * 11;
           c.fillStyle = `hsla(${hue},${sat}%,${lum}%,0.85)`;
           c.fillRect(-8.2, -11, 16.4, 23);
           c.fillStyle = r() < 0.6 ? "#b9b4a8" : "#a58f7c";
@@ -264,7 +269,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
     const palms = s.kind === "boulevard" || s.kind === "shore";
     for (const p of walkStreet(s, palms ? 15 : 19)) {
       const [u, v] = f.toUV(p.x, p.z), rho = density(u, v), out = nearSite(p.x, p.z);
-      if (light && out > 260 && !palms) continue;
+      if (light && out > (tiny ? 130 : 260) && !palms) continue;
       for (const side of [1, -1]) {
         const x = p.x + p.nx * (s.half + 2) * side, z = p.z + p.nz * (s.half + 2) * side;
         if (field.at(x, z) < 1.2 || r() < (palms ? 0.04 : rho > 0.1 ? 0.25 : 0.42)) continue;
@@ -275,7 +280,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   }
 
   // ---------- the waterfront: lawns with palms and shade trees between the shore road and the sea wall ----------
-  for (let k = 0, made = 0; k < 30000 && made < (light ? 260 : 900); k++) {
+  for (let k = 0, made = 0; k < 30000 && made < (tiny ? 110 : light ? 260 : 900); k++) {
     const u = -hu - 560 + r() * (hu * 2 + 1500), v = -hv - 200 + r() * (hv + 1900), cd = coast(u, v);
     if (cd < 13 || cd > 62 || (cd > 40 && density(u, v) < 0.08)) continue;
     const [x, z] = f.toXZ(u, v);
@@ -288,7 +293,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   }
 
   // empty city blocks are parks
-  for (let k = 0, made = 0; k < 9000 && made < (light ? 160 : 520); k++) {
+  for (let k = 0, made = 0; k < 9000 && made < (tiny ? 70 : light ? 160 : 520); k++) {
     const u = core.u + (r() * 2 - 1) * core.r * 2.2, v = core.v + (r() * 2 - 1) * core.r * 2.2;
     if (density(u, v) < 0.1 || use.has(cellOf(u, v)) || coast(u, v) < 60) continue;
     const [x, z] = f.toXZ(u, v);
@@ -299,9 +304,9 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
   }
 
   // ---------- greenbelt inside the site's block, and woods beyond the city ----------
-  const want = light ? 1500 : 5200;
+  const want = tiny ? 600 : light ? 1500 : 5200;
   let made = 0;
-  for (let k = 0; k < 9000 && made < (light ? 330 : 1150); k++) {
+  for (let k = 0; k < 9000 && made < (tiny ? 190 : light ? 330 : 1150); k++) {
     const u = (r() * 2 - 1) * hu, v = (r() * 2 - 1) * hv, [x, z] = f.toXZ(u, v), o = g.outside(x, z);
     if (o < 15 || field.at(x, z) < 6 || clash(x, z, 7.5)) continue;
     // groves with clearings between them, thicker toward the city
@@ -323,6 +328,9 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
     made++;
   }
 
+  // a soft dark patch under every tree, so none of them floats
+  for (const t of trees) if (t.kind !== "shrub") for (const c of near2(t)) drawShade(c, t.x, t.z, 0, t.s * (t.kind === "palm" ? 5 : 11), t.s * (t.kind === "palm" ? 5 : 11), t.kind === "palm" ? 0.35 : 0.5);
+
   // ---------- the subdivision's own parks: a mown lawn and a gravel walk that stops where it meets a footpath ----------
   const roadDist = makeRoadDistance(roads);
   for (const a of amenities) {
@@ -333,7 +341,7 @@ export function planCity(g: Ground, roads: SceneRoad[], amenities: Amenity[], li
     for (const c of both) {
       c.save();
       c.beginPath(); poly.forEach(([x, z], i) => (i ? c.lineTo(x, z) : c.moveTo(x, z))); c.closePath();
-      c.fillStyle = "rgba(128,164,82,0.9)"; c.fill();
+      c.fillStyle = "rgba(104,128,66,0.85)"; c.fill();
       c.strokeStyle = "#d3c6a6"; c.lineWidth = 1.9; c.lineCap = "round"; c.lineJoin = "round";
       let on = false;
       c.beginPath();

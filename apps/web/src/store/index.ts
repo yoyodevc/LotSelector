@@ -64,6 +64,8 @@ interface State {
   /** an hour the light is easing toward (the Day, Golden hour and Night buttons), or null */
   hourGoal: number | null;
   tier: Tier;
+  /** how much of the city is built: 0 weak phones, 1 phones, 2 computers. Changing it makes the scene again. */
+  detail: Tier;
   /** download progress of each house model file, by URL */
   modelLoads: Record<string, ModelLoad>;
   /** the first frame of the site has been drawn */
@@ -83,6 +85,7 @@ interface State {
   setHour: (h: number) => void;
   goHour: (h: number) => void;
   setTier: (t: Tier) => void;
+  setDetail: (d: Tier) => void;
   setModelLoad: (url: string, l: ModelLoad) => void;
   setSceneReady: (b: boolean) => void;
   setNotice: (s: string) => void;
@@ -115,6 +118,7 @@ export const useStore = create<State>((set) => ({
   hour: initialHour(),
   hourGoal: null,
   tier: 1,
+  detail: 1,
   modelLoads: {},
   sceneReady: false,
   notice: "",
@@ -131,6 +135,7 @@ export const useStore = create<State>((set) => ({
   setHour: (hour) => set({ hour, hourGoal: null }),
   goHour: (hourGoal) => set({ hourGoal }),
   setTier: (tier) => set({ tier }),
+  setDetail: (detail) => set({ detail }),
   setModelLoad: (url, l) => set((s) => ({ modelLoads: { ...s.modelLoads, [url]: l } })),
   setSceneReady: (sceneReady) => set({ sceneReady }),
   setNotice: (notice) => set({ notice }),

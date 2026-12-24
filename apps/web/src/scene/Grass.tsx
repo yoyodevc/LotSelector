@@ -161,7 +161,9 @@ export function GrassField({ lots, ground: t, built, size, lift, hoverLift, lotT
 ;
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vGrass;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vGrass;");
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vGrass;")
+        // a blade is lit like the lawn it grows from, whichever side of it faces the camera
+        .replace("#include <normal_fragment_begin>", "float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
     };
     return { geometry: g, material: m, centre };
   }, [size, spacing, baked, uniforms, lift, hoverLift]);

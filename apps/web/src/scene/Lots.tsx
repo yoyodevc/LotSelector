@@ -122,9 +122,9 @@ function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { v
             float n = ln(vXZ * 0.35) * 0.5 + ln(vXZ * 1.7) * 0.3 + ln(vXZ * 6.0) * 0.2 * detail;
             float dryP = smoothstep(0.55, 0.85, ln(vXZ * 0.09 + 3.0));
             float stripe = 0.5 + 0.5 * sin((vXZ.x * 0.7 + vXZ.y * 0.7) * 1.6); // faint mowing stripes
-            vec3 lawn = mix(vec3(0.118, 0.210, 0.050), vec3(0.235, 0.250, 0.095), dryP * 0.5) * (0.8 + 0.34 * n) * (0.97 + 0.05 * stripe * detail);
+            vec3 lawn = mix(vec3(0.092, 0.150, 0.040), vec3(0.165, 0.185, 0.070), dryP * 0.5) * (0.8 + 0.34 * n) * (0.97 + 0.05 * stripe * detail);
             // open lots are washed all over in their colour; on taken ones the garden shows and the colour keeps to the edge
-            float inner = smoothstep(1.2, 3.4, vDist);
+            float inner = smoothstep(0.9, 1.5, vDist);
             base = mix(lawn, status * (0.8 + 0.2 * n), vStatus < 0.5 ? 0.36 : mix(vStatus < 1.5 ? 0.62 : 0.55, 0.05, inner));
             detail *= vStatus < 0.5 ? 1.0 : 1.0 - inner;
             if (vStatus > 0.5 && vStatus < 1.5) {

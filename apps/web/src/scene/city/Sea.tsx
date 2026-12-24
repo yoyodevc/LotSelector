@@ -81,7 +81,7 @@ const SEA_FRAG = /* glsl */ `
     s *= 0.55 + 0.75 * gust;
     s *= smoothstep(-2.0, 30.0, deep) * 0.8 + 0.2;
     vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
-    float c = max(dot(-v, n), 0.0);
+    float c = clamp(dot(-v, n), 0.0, 1.0);
     float fres = 0.02 + 0.98 * pow(1.0 - c, 5.0);
     fres = min(fres, 0.78) * (0.86 + 0.14 * gust);
 

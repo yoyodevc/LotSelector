@@ -46,12 +46,28 @@ vec3 atmSky(vec3 d) {
 #endif`;
 
 const C = THREE.ShaderChunk as Record<string, string>;
+const common = C.common;
+/**
+ * The light version of every shader, for weak phones: no reflections or highlights, haze from a few multiplications,
+ * noise read from a small picture. Call it before the scene is made; a new canvas compiles everything afresh.
+ */
+export const setLite = (on: boolean) => { C.common = (on ? "#define LITE\n" : "") + common; };
 C.fog_pars_vertex = `#ifdef USE_FOG\n varying vec3 vFogVec;\n#endif`;
 C.fog_vertex = `#ifdef USE_FOG\n vFogVec = transpose(mat3(viewMatrix)) * mvPosition.xyz;\n#endif`;
 C.fog_pars_fragment = /* glsl */ `
 #ifdef USE_FOG
   varying vec3 vFogVec;
   ${ATM_PARS}
+  #ifdef LITE
+  vec3 atmApply(vec3 col, vec3 rel) {
+    float d2 = dot(rel, rel), dist = sqrt(d2);
+    float k = atmFog.x * dist * max(0.35, 1.0 - (max(cameraPosition.y - atmFog.z, 0.0) + rel.y * 0.5) * atmFog.y * 0.7);
+    vec3 t = 1.0 / (1.0 + k * vec3(0.82, 1.0, 1.26) * (1.0 + k * 0.6));
+    float q = dot(rel.xz, atmSunDir.xz) * inversesqrt((dot(rel.xz, rel.xz) + 1e-3) * (dot(atmSunDir.xz, atmSunDir.xz) + 1e-3)) * 0.5 + 0.5;
+    vec3 sky = mix(atmHorizon, atmSunColor * 1.1, q * q * q * (atmMood.x * 0.62 + 0.08) * (1.0 - 0.7 * atmMood.y));
+    return mix(sky, col, t);
+  }
+  #else
   vec3 atmApply(vec3 col, vec3 rel) {
     float dist = length(rel); vec3 dir = rel / max(dist, 1e-3);
     float dh = rel.y * atmFog.y;
@@ -60,6 +76,7 @@ C.fog_pars_fragment = /* glsl */ `
     vec3 t = exp(-k * vec3(0.82, 1.0, 1.26));
     return col * t + atmSky(normalize(vec3(dir.x, max(dir.y, 0.0) * 0.6 + 0.015, dir.z))) * (1.0 - t);
   }
+  #endif
 #endif`;
 // haze belongs in the light, before the tone curve; three adds it after
 C.fog_fragment = "";
@@ -67,6 +84,8 @@ C.tonemapping_fragment = /* glsl */ `
 #if defined( USE_FOG ) && ! defined( NO_ATM_FOG )
   gl_FragColor.rgb = atmApply(gl_FragColor.rgb, vFogVec);
 #endif
+// one broken pixel would spread through the bloom and blank the picture
+if ( ! ( dot( gl_FragColor.rgb, vec3( 1.0 ) ) < 4000.0 ) ) gl_FragColor.rgb = vec3( 0.0 );
 ${C.tonemapping_fragment}`;
 
 /** The tone curve: neutral shadows, a long shoulder, and colour that stays true in the highlights. */
@@ -87,7 +106,7 @@ vec3 siteTone(vec3 x) {
   float g = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(g), c, 1.14);
   c = clamp(c, 0.0, 1.0);
-  c = mix(c, c * c * (3.0 - 2.0 * c), 0.30);
+  c = mix(c, c * c * (3.0 - 2.0 * c), 0.42);
   return clamp(c, 0.0, 1.0);
 }`;
 C.tonemapping_pars_fragment = C.tonemapping_pars_fragment.replace(
@@ -123,14 +142,22 @@ C.lights_fragment_begin = C.lights_fragment_begin.slice(0, dirStart) + /* glsl *
     directLight.color *= lit;
   }
   #endif
-  #ifdef USE_FOG
+  #if defined( USE_FOG ) && ! defined( LITE )
   if ( atmMood.z > 0.0 ) {
     vec2 cs = ( cameraPosition + vFogVec ).xz * 0.0021 + vec2( atmMood.w * 0.0045, atmMood.w * 0.0018 );
     float cover = atmN( cs ) * 0.65 + atmN( cs * 2.7 + 5.0 ) * 0.35;
     directLight.color *= 1.0 - atmMood.z * smoothstep( 0.52, 0.72, cover );
   }
   #endif
+  #ifdef RELIEF
+    directLight.color *= mix( 1.0, reliefSun, reliefK );
+  #endif
   RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
 #endif
 
 ` + C.lights_fragment_begin.slice(dirEnd);
+
+// the light version leaves highlights and mirror images out of the lighting altogether
+C.lights_physical_pars_fragment = C.lights_physical_pars_fragment
+  .replace("reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );", "#ifndef LITE\n reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );\n#endif")
+  .replace(/(void RE_IndirectSpecular_Physical\([^)]*\) *\{)([\s\S]*?)\n\}/, "$1\n#ifndef LITE$2\n#endif\n}");

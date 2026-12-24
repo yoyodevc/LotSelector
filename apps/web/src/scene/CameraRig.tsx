@@ -69,7 +69,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const intro = useRef<{ from: THREE.Spherical; to: THREE.Spherical; target: THREE.Vector3; t0: number; dur: number } | null>(null);
 
   /** At a low angle the picture slides down so the skyline and the sky get the top of the frame. Share of the height, by pitch. */
-  const skyShift = (dirY: number) => (portraitNow() ? 0.13 : 0.17) * (1 - THREE.MathUtils.smoothstep(dirY, 0.34, 0.62));
+  const skyShift = (dirY: number) => (portraitNow() ? 0.13 : 0.19) * (1 - THREE.MathUtils.smoothstep(dirY, 0.34, 0.62));
   const portraitNow = () => free.current.h > free.current.w * 1.15;
 
   /** Tangents of the half angles of the free area, as seen from the (shifted) optical centre. */
@@ -115,7 +115,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     const wide = bounds.maxX - bounds.minX >= bounds.maxZ - bounds.minZ;
     const portrait = portraitNow();
     // a low, cinematic angle with the city and the bay behind the lots; steeper on phones so the site fills the height
-    const up = portrait ? 0.66 : 0.36;
+    const up = portrait ? 0.66 : 0.33;
     // the side the city frame opens to: over the lots toward downtown (see city/frame.ts), or along the site on a tall screen
     const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, wide ? 0.32 : -0.32)).normalize();
     const d = fitPoints(corners, target, dir, portrait ? 0.9 : 0.96);

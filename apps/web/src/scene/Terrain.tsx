@@ -60,10 +60,10 @@ export function SiteRoads({ blocks }: { blocks: Block[] }) {
 }
 
 /** Trees and shrubs inside the subdivision: groves on its open edges and palms along its streets. */
-export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[]): Tree[] {
+export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[], detail = 2): Tree[] {
   const r = rng(7);
   const out: Tree[] = [];
-  const tree = (x: number, z: number, kind: Kind, s: number) => out.push({ x, y: t.heightAt(x, z) - 0.15, z, s, tint: r(), kind, near: true });
+  const tree = (x: number, z: number, kind: Kind, s: number) => out.push({ x, y: t.heightAt(x, z) - 0.15, z, s, tint: r(), kind, near: detail > 0 || kind === "palm" });
   const want = Math.round(Math.min(260, 90 + (t.halfX + t.halfZ) * 0.35));
   for (let i = 0; i < 6000 && out.length < want; i++) {
     const x = t.cx + (r() * 2 - 1) * t.halfX, z = t.cz + (r() * 2 - 1) * t.halfZ;
@@ -74,7 +74,7 @@ export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[]): Tree[]
     // groves, denser toward the edge so the middle stays open
     const forest = fbm(x * 0.03 + 9, z * 0.03 - 4, 3);
     if (r() > (0.1 + forest * 0.7) * smooth(4, 30, d)) continue;
-    const kind: Kind = forest < 0.45 && r() < 0.35 ? "shrub" : r() < 0.14 ? "palm" : r() < 0.18 ? "flame" : r() < 0.35 ? "rain" : "broad";
+    const kind: Kind = forest < 0.45 && r() < 0.35 ? "shrub" : r() < 0.14 ? "palm" : r() < 0.06 ? "flame" : r() < 0.35 ? "rain" : "broad";
     tree(x, z, kind, kind === "shrub" ? 0.8 + r() * 0.9 : kind === "palm" ? 0.85 + r() * 0.3 : 0.6 + r() * 0.5);
   }
   // clumps on the open ground between the lots, kept back far enough that no lot is hidden from the south
@@ -85,7 +85,7 @@ export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[]): Tree[]
     if (out.some((q) => Math.hypot(q.x - x, q.z - z) < (q.kind === "shrub" ? 2 : 6))) continue;
     const k = r();
     if (k < 0.45) tree(x, z, "shrub", 0.8 + r() * 1.1);
-    else tree(x, z, k < 0.55 ? "flame" : k < 0.7 ? "rain" : "broad", 0.5 + r() * 0.4);
+    else tree(x, z, k < 0.49 ? "flame" : k < 0.7 ? "rain" : "broad", 0.5 + r() * 0.4);
     made++;
   }
   for (const [x, z] of streetTrees) tree(x, z, "palm", 0.72 + r() * 0.16);

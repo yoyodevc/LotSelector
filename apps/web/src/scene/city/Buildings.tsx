@@ -89,10 +89,10 @@ const FACADE_COLOR = /* glsl */ `
       col = mix(mix(tint * 0.86, vec3(0.62, 0.61, 0.58), 0.5), deckc, smoothstep(0.5, 0.5 + pr, rim));
       col *= mix(0.72, 1.0, smoothstep(0.5, 1.5, rim) + 1.0 - smoothstep(0.45, 0.5, rim));
     } else if (style == 3.0) {
-      col = tint * 0.8;
+      col = tint * 0.62;
     } else {
       float fh = 3.8, bw = 1.6; vec4 win = vec4(0.04, 0.96, 0.0, 1.0); // x from, x to, y from, y to
-      vec3 wall = tint * 0.86, glass = vec3(0.22, 0.28, 0.32); float litShare = 0.45;
+      vec3 wall = tint * 0.66, glass = vec3(0.22, 0.28, 0.32); float litShare = 0.45;
       if (style == 0.0) { fh = 3.9; bw = 1.5; win = vec4(0.035, 0.965, 0.03, 0.97); wall = vec3(0.28, 0.30, 0.31); glass = tint; litShare = 0.30; }
       else if (style == 1.0) { fh = 3.7; bw = 1.7; win = vec4(0.03, 0.97, 0.27, 0.80); litShare = 0.36; }
       else if (style == 2.0) { fh = 3.3; bw = 3.5; win = seed < 0.5 ? vec4(0.16, 0.84, 0.12, 0.84) : vec4(0.22, 0.62, 0.26, 0.84); litShare = 0.38; }
@@ -109,11 +109,13 @@ const FACADE_COLOR = /* glsl */ `
       // the thin dark line of each floor slab and window head
       float reveal = band(c.y, win.w - 0.06, win.w, fw.y) * m;
       if (style == 0.0) { float spandrel = band(c.y, 0.0, 0.24, fw.y); glass = mix(glass, glass * 0.62, spandrel); }
-      wall *= 0.93 + 0.1 * wh(vec2(floor(y / fh), seed * 37.0)) ;
+      wall *= 0.93 + 0.1 * wh(vec2(floor(y / fh), seed * 37.0));
+      // rain streaks and dust: every wall is a little uneven, darkest under the parapet
+      wall *= 0.86 + 0.22 * atmN(vec2(vWall.x * 0.55 + seed * 90.0, y * 0.045)) - 0.10 * smoothstep(9.0, 0.0, H - y) * atmN(vec2(vWall.x * 1.7, seed * 31.0));
       if (style == 1.0) wall *= 1.0 - 0.10 * band(vWall.x / (bw * 3.0), 0.0, 0.012, fw.x / 3.0);
       // glass mirrors the sky; some panes have pale blinds behind them
       float blind = smoothstep(0.62, 0.7, rnd2) * (style == 0.0 || style == 5.0 ? 0.22 : 0.55);
-      vec3 pane = mix(glass, vec3(0.5, 0.48, 0.44), blind * (1.0 - uNight));
+      vec3 pane = mix(glass * 0.42, vec3(0.42, 0.40, 0.36), blind * (1.0 - uNight));
       col = mix(wall, pane * (1.0 - 0.45 * reveal), m);
       wGlass = m * mix(1.0, 0.45, blind);
       wSheen = mix(vec3(1.0), tint / max(max(tint.r, tint.g), tint.b), style == 0.0 || style == 5.0 ? 0.65 : 0.0);
@@ -168,7 +170,7 @@ function facadeMaterial() {
           float az = atan(r.z, r.x) * 9.0, top = 0.05 + 0.30 * wh(vec2(floor(az), floor(vStyle.y * 9.0))) * smoothstep(0.0, 60.0, vWall.w) - vWall.z * 0.0011;
           vec3 sky = skyWithClouds(normalize(vec3(r.x, max(r.y, 0.02), r.z)));
           sky = mix(sky, mix(atmHorizon * 0.34, atmZenith * 0.25, 0.4) * (0.8 + 0.4 * wh(vec2(floor(az), 3.0))), 1.0 - smoothstep(top, top + 0.02, r.y));
-          float f = 0.24 + 0.76 * pow(1.0 - max(dot(-v, n), 0.0), 4.0);
+          float f = 0.34 + 0.66 * pow(clamp(1.0 - dot(-v, n), 0.0, 1.0), 4.0);
           diffuseColor.rgb *= 1.0 - 0.6 * wGlass * f;
           totalEmissiveRadiance += sky * wSheen * wGlass * f * (1.0 - 0.45 * uNight);
         }`);

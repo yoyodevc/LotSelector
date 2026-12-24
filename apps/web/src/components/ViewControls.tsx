@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useStore, SKY_PRESETS, type Layers, type Tier } from "../store";
 import { Icon } from "./Icon";
+import { LOW_POWER, rememberDetail } from "../scene/quality";
 import { SITE, fmtSiteTime, siteTime, sunPosition, sunTimes } from "../scene/celestial";
 
 const LAYER_LABELS: [keyof Layers, string][] = [
@@ -11,12 +12,20 @@ const LAYER_LABELS: [keyof Layers, string][] = [
 ];
 const TIERS: [Tier, string][] = [[0, "Low"], [1, "Medium"], [2, "High"]];
 
+/** The visitor's own choice: kept for the next visit, and the scene is made again when it needs more or less in it. */
+function chooseDetail(t: Tier) {
+  const s = useStore.getState(), d = LOW_POWER ? (Math.min(1, t) as Tier) : t;
+  rememberDetail(d);
+  s.setTier(t);
+  if (s.detail !== d) s.setDetail(d);
+}
+
 export function ViewControls() {
   const selectedId = useStore((s) => s.selectedId);
   const layers = useStore((s) => s.layers);
   const hour = useStore((s) => s.hour);
   const tier = useStore((s) => s.tier);
-  const { requestView, toggleLayer, setTier } = useStore.getState();
+  const { requestView, toggleLayer } = useStore.getState();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -54,9 +63,9 @@ export function ViewControls() {
           <div className="timepanel">
             <span className="label">Detail</span>
             <div className="seg" role="group" aria-label="Detail level">
-              {TIERS.map(([t, label]) => <button key={t} aria-pressed={tier === t} onClick={() => setTier(t)}>{label}</button>)}
+              {TIERS.map(([t, label]) => <button key={t} aria-pressed={tier === t} onClick={() => chooseDetail(t)}>{label}</button>)}
             </div>
-            <p className="muted timefacts">Chosen for this device and lowered by itself if the map runs slowly.</p>
+            <p className="muted timefacts">Chosen for this device and lowered by itself if the map runs slowly. Low is best for older phones.</p>
           </div>
         </div>
       )}

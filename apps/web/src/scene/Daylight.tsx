@@ -24,20 +24,22 @@ export function daylightAt(hour: number) {
   const sunDir = new THREE.Vector3(...skyDir(sun));
   // the light that casts shadows: the sun, or after dark a moon on the opposite side
   const dir = alt > -1 ? sunDir.clone() : new THREE.Vector3(-sunDir.x, 0, -sunDir.z).normalize().setY(1.1).normalize();
-  if (dir.y < 0.24) { const h = Math.hypot(dir.x, dir.z) || 1, k = Math.sqrt(1 - 0.24 * 0.24) / h; dir.set(dir.x * k, 0.24, dir.z * k); }
+  // never quite as low as the real sun gets: long shadows, but the ground still catches the light
+  const LOW = 0.36;
+  if (dir.y < LOW) { const h = Math.hypot(dir.x, dir.z) || 1, k = Math.sqrt(1 - LOW * LOW) / h; dir.set(dir.x * k, LOW, dir.z * k); }
   return {
     golden, night, dir, sunDir, alt,
-    lightI: night > 0.5 ? 0.62 : 0.7 + 3.0 * g + 0.75 * d,
-    lightColor: night > 0.5 ? C("#9fb4ff") : tri("#ff9a52", "#ffbd80", "#fff1dc", g, d),
-    hemiSky: tri("#4d66ad", "#b9b6c9", "#cfe0f4", g, d),
-    hemiGround: tri("#1d2536", "#6a5f4c", "#7c8468", g, d),
-    hemiI: 0.34 - 0.08 * d,
-    envI: 0.62 - 0.06 * d,
+    lightI: night > 0.5 ? 1.7 : 0.7 + 4.1 * g + 0.5 * d,
+    lightColor: night > 0.5 ? C("#a9bcff") : tri("#ff9a52", "#ffc48c", "#fff1dc", g, d),
+    hemiSky: tri("#6f86c8", "#a6b8da", "#c4d9f4", g, d),
+    hemiGround: tri("#4a4238", "#6a5f4c", "#7a7a62", g, d),
+    hemiI: 0.30 - 0.06 * d + 0.75 * night + 0.42 * golden,
+    envI: 0.62 - 0.08 * d + 0.9 * night + 0.22 * golden,
     // the horizon is also the colour of the haze that swallows the far hills
-    horizon: tri("#1d2a49", "#e8bf9a", "#cfdfe9", g, d),
-    zenith: tri("#070d22", "#3f66a8", "#2e6fbe", g, d),
+    horizon: tri("#3c4a72", "#e6d5bd", "#c6d9e8", g, d),
+    zenith: tri("#0e1838", "#4274b8", "#2a69b8", g, d),
     sunColor: tri("#ff7a3c", "#ffb468", "#fff0d2", g, d),
-    haze: 0.0001 + 0.00007 * golden + 0.00005 * night,
+    haze: 0.0001 + 0.00003 * golden + 0.00003 * night,
   };
 }
 export type Daylight = ReturnType<typeof daylightAt>;
@@ -195,8 +197,8 @@ function makeSkyBaker(gl: THREE.WebGLRenderer, width: number, octaves: number) {
 const LIT = new THREE.Layers();
 LIT.enableAll();
 
-export function DaylightRig({ light: s, center, radius, cityRadius, sea, shadows, shadowMap, farMap, clouds, cloudShade }: {
-  light: Daylight; center: { x: number; z: number }; radius: number; cityRadius: number; sea: number; shadows: boolean; shadowMap: number; farMap: number; clouds: number; cloudShade: boolean;
+export function DaylightRig({ light: s, center, radius, cityRadius, sea, shadows, shadowMap, farMap, clouds, cloudShade, lite = false }: {
+  light: Daylight; center: { x: number; z: number }; radius: number; cityRadius: number; sea: number; shadows: boolean; shadowMap: number; farMap: number; clouds: number; cloudShade: boolean; /** no reflections: the light of the sky comes from the hemisphere light alone */ lite?: boolean;
 }) {
   const { scene, gl, invalidate } = useThree();
   const r = radius;
@@ -219,7 +221,7 @@ export function DaylightRig({ light: s, center, radius, cityRadius, sea, shadows
     if (!pending.current) return;
     baker.clouds();
     pending.current = 0;
-    scene.environment = baker.light();
+    scene.environment = lite ? null : baker.light();
   }, -50);
   useEffect(() => {
     const again = () => { pending.current = 1; invalidate(); };
@@ -253,12 +255,20 @@ export function DaylightRig({ light: s, center, radius, cityRadius, sea, shadows
   const dome = useMemo(() => domeMaterial(false), []);
   useEffect(() => () => dome.dispose(), [dome]);
 
+  // without an environment picture, its even glow is added to the hemisphere light instead
+  const hemi = useMemo(() => {
+    if (!lite) return [s.hemiSky, s.hemiGround, s.hemiI] as const;
+    const k = Math.PI * s.envI, I = s.hemiI + k;
+    const up = s.hemiSky.clone().multiplyScalar(s.hemiI).add(s.horizon.clone().lerp(s.zenith, 0.42).multiplyScalar(k)).multiplyScalar(1 / I);
+    const down = s.hemiGround.clone().multiplyScalar(s.hemiI).add(new THREE.Color(0.16, 0.17, 0.11).lerp(new THREE.Color(0.012, 0.016, 0.026), s.night).multiplyScalar(k)).multiplyScalar(1 / I);
+    return [up, down, I] as const;
+  }, [s, lite]);
   const at = (d: number) => [center.x + s.dir.x * d, s.dir.y * d, center.z + s.dir.z * d] as [number, number, number];
   const sr = r * 1.42, R = cityRadius;
   return (
     <>
       <primitive object={target} />
-      <hemisphereLight layers={LIT} args={[s.hemiSky, s.hemiGround, s.hemiI]} />
+      <hemisphereLight layers={LIT} args={[...hemi]} />
       <directionalLight
         layers={LIT} ref={sun} position={at(r * 3)} intensity={s.lightI} color={s.lightColor} castShadow={shadows}
         shadow-mapSize={[shadowMap || 512, shadowMap || 512]} shadow-bias={-0.00035} shadow-normalBias={0.09} shadow-radius={2}

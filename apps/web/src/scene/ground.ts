@@ -1,5 +1,6 @@
 // The shape of the land: lots are graded to their elevation, the pad blends between them,
 // and low hills rise toward the edge of the site model.
+import type { Relief } from "./city/relief";
 import type { Amenity, Lot } from "../api";
 import { makeCoast, makeDensity, makeFrame } from "./city/frame";
 import { centroid, distToEdges, lineOf, pointInPoly, polyRadius, type P, type SceneRoad } from "./geo";
@@ -163,7 +164,7 @@ export function pondOf(a: Amenity, roads: SceneRoad[]) {
   return spot.r > 6 ? { cx: spot.x, cz: spot.z, r: Math.min(10, (spot.r - 3.5) * 0.85) } : null;
 }
 
-export function makeGround(lots: Lot[], b: SiteBounds, roads: SceneRoad[] = [], amenities: Amenity[] = []) {
+export function makeGround(lots: Lot[], b: SiteBounds, roads: SceneRoad[] = [], amenities: Amenity[] = [], relief: Relief | null = null) {
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const halfX = (b.maxX - b.minX) / 2 + MARGIN, halfZ = (b.maxZ - b.minZ) / 2 + MARGIN;
   const rect = { x0: b.minX - FLAT, x1: b.maxX + FLAT, z0: b.minZ - FLAT, z1: b.maxZ + FLAT };
@@ -186,15 +187,23 @@ export function makeGround(lots: Lot[], b: SiteBounds, roads: SceneRoad[] = [], 
     // inland (behind and to the right of the site) the suburbs climb toward the hills
     const back = smooth(-140, -900, v) * smooth(-900, -100, u) + smooth(frame.hu + 250, frame.hu + 1100, u) * (1 - smooth(frame.hv + 500, frame.hv + 1250, v) * 0.45);
     y += 14 * smooth(0, 1, back);
-    // ridges with softer foothills: sharp crests only where the land is already high
-    const wx = x + (fbm(x * 0.0009 + 21, z * 0.0009, 2) - 0.5) * 420, wz = z + (fbm(x * 0.0009, z * 0.0009 + 33, 2) - 0.5) * 420;
-    const mass = smooth(0.22, 0.86, fbm(wx * 0.00055 + 8, wz * 0.00055 - 3, 3));
-    const spur = 1 - Math.abs(fbm(wx * 0.0016 - 4, wz * 0.0016 + 6, 3) * 2 - 1);
-    const ridge = mass * (0.62 + 0.38 * spur) + 0.05 * spur;
     const inland = Math.max(smooth(-hv0 - 420, -hv0 - 1300, v), smooth(frame.hu + 620, frame.hu + 1500, u));
-    if (inland > 0 && cd > 0) y += inland * smooth(0, 260, cd) * (16 + 120 * ridge + 300 * smooth(1400, 4600, r) * ridge);
-    // the far shore: layered mountains fading into the haze
-    if (r > 3300 && cd > 0) y += smooth(0, 1500, cd) * smooth(3300, 5600, r) * (60 + 640 * ridge);
+    const rise = cd > 0 ? Math.min(1, cd / 1500) : 0; // mountains climb from the shore over a kilometre or more, never as a wall
+    const hills = inland * smooth(0, 60, cd) * (0.25 + 0.75 * rise), across = r > 3200 ? rise * Math.min(1, Math.pow((r - 3200) / 3900, 0.8)) : 0;
+    if (relief) {
+      // real ridges and valleys (see city/relief.ts): foothills inland, the high range across the bay
+      if (hills || across) {
+        const e = relief(u, v);
+        y += Math.max(hills * (10 + 700 * Math.max(0, e - 0.14) * smooth(650, 3600, r)), across * (30 + 1240 * Math.max(0, e - 0.05)));
+      }
+    } else if (hills || across) {
+      // the same, computed: sharp crests only where the land is already high
+      const wx = x + (fbm(x * 0.0009 + 21, z * 0.0009, 2) - 0.5) * 420, wz = z + (fbm(x * 0.0009, z * 0.0009 + 33, 2) - 0.5) * 420;
+      const mass = smooth(0.22, 0.86, fbm(wx * 0.00055 + 8, wz * 0.00055 - 3, 3));
+      const spur = 1 - Math.abs(fbm(wx * 0.0016 - 4, wz * 0.0016 + 6, 3) * 2 - 1);
+      const ridge = mass * (0.62 + 0.38 * spur) + 0.05 * spur;
+      y += hills * (16 + 120 * ridge + 300 * smooth(1400, 4600, r) * ridge) + across * (60 + 640 * ridge);
+    }
     const isle = Math.max(smooth(hv0 + 1000, hv0 + 1300, v), smooth(-frame.hu - 700, -frame.hu - 900, u)) * (1 - smooth(3000, 3300, r));
     if (cd > 0 && isle > 0) y += isle * smooth(10, 130, cd) * (26 + 60 * roll + 22 * bump);
     // the shore: beach and sea wall down to the water, then the sea bed

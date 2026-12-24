@@ -128,7 +128,7 @@ function homeMaterial() {
         float hh(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`)
       .replace("#include <color_fragment>", `#include <color_fragment>
         {
-          float k = floor(vPart.x + 0.5); vec3 col = vWallC * 0.82;
+          float k = floor(vPart.x + 0.5); vec3 col = vWallC * 0.70;
           vec2 fw = fwidth(vAt.xz); float px = max(max(fw.x, fw.y), 1e-3);
           if (k == 0.0) { col *= 0.9 + 0.1 * hh(floor(vAt.xy * 3.0)) * (1.0 - smoothstep(0.1, 0.4, px)); col *= mix(0.72, 1.0, smoothstep(-0.2, 1.6, vAt.y)); }
           else if (k == 1.0) {
