@@ -477,3 +477,17 @@ html.showroom .streetname, html.showroom .placename, html.showroom .dim, html.sh
 /* names float over the lots, so from downtown they would hang in front of the towers */
 .streetname, .placename { transition: opacity .3s; }
 .touring .streetname, .touring .placename { opacity: 0; }
+
+/* phone: house models become swipeable cards with a big picture and thumb-sized buttons */
+@media (max-width: 720px) {
+  .models { flex-direction: row; gap: 10px; border: 0; background: none; border-radius: 0; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; touch-action: pan-x pan-y; margin: 0 -18px; padding: 2px 18px 6px; scroll-padding: 0 18px; scrollbar-width: none; }
+  .models::-webkit-scrollbar { display: none; }
+  .models li { flex: 0 0 min(78%, 300px); scroll-snap-align: start; grid-template-columns: 1fr; gap: 10px; padding: 10px; align-content: start; align-items: start; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); }
+  .models li + li { border-top: 1px solid var(--line); }
+  .models li.active { background: var(--accent-soft); border-color: var(--accent); }
+  .models .thumb { width: 100%; height: auto; aspect-ratio: 16 / 10; }
+  .models strong { font-size: 16px; }
+  .models .spec { font-size: 13px; }
+  .models .row { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 10px; }
+  .models .row button { min-height: 44px; justify-content: center; font-size: 14px; }
+}
