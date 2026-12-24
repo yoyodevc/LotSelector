@@ -9,23 +9,29 @@ export interface TierSettings {
   dpr: number;
   shadows: boolean;
   shadowMap: number;
+  /** second, wide shadow map for the city around the site, 0 for none */
+  farMap: number;
   /** ambient occlusion and SMAA (post processing) */
   effects: boolean;
   /** side of the carpet of grass clumps that follows the camera, 0 for none */
   grass: number;
   trees: number; // share of the context trees that are drawn, 0..1
-  /** octaves of cloud noise in the sky shader, 0 for a clear sky */
+  /** width of the painted cloud texture */
   clouds: number;
   /** glow around lamps, windows and lot edges (post processing) */
   bloom: boolean;
+  /** the bay mirrors the skyline */
+  mirror: boolean;
+  /** cars on the move */
+  cars: number;
 }
 
 export function tierSettings(tier: Tier): TierSettings {
   const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  if (tier === 0) return { dpr: Math.min(dpr, 1.25), shadows: false, shadowMap: 0, effects: false, grass: 0, trees: 0.4, clouds: 0, bloom: false };
+  if (tier === 0) return { dpr: Math.min(dpr, 1.25), shadows: false, shadowMap: 0, farMap: 0, effects: false, grass: 0, trees: 0.4, clouds: 1024, bloom: false, mirror: false, cars: 60 };
   // phones (Android GPUs especially) lose the WebGL context when a frame asks too much, so touch screens stay at 1.5x
-  if (tier === 1) return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 1.75), shadows: true, shadowMap: 1024, effects: false, grass: LOW_POWER ? 110 : 200, trees: 0.6, clouds: 3, bloom: false };
-  return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 2), shadows: true, shadowMap: 2048, effects: true, grass: LOW_POWER ? 140 : 320, trees: 1, clouds: 4, bloom: true };
+  if (tier === 1) return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 1.75), shadows: true, shadowMap: LOW_POWER ? 1536 : 2048, farMap: LOW_POWER ? 1024 : 2048, effects: false, grass: LOW_POWER ? 110 : 200, trees: 0.6, clouds: LOW_POWER ? 1024 : 2048, bloom: false, mirror: false, cars: LOW_POWER ? 90 : 220 };
+  return { dpr: Math.min(dpr, LOW_POWER ? 1.5 : 2), shadows: true, shadowMap: LOW_POWER ? 2048 : 4096, farMap: LOW_POWER ? 1024 : 4096, effects: true, grass: LOW_POWER ? 140 : 320, trees: 1, clouds: 2048, bloom: true, mirror: !LOW_POWER, cars: LOW_POWER ? 140 : 420 };
 }
 
 /** Name of the graphics chip as the browser reports it, or "" when it will not say. */

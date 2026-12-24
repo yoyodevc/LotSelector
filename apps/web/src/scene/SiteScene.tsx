@@ -1,19 +1,29 @@
+import { TIME } from "./atmos";
 import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, events as pointerEvents, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
 import * as THREE from "three";
 import type { Project, HouseModel as HM } from "../api";
 import { useStore, type Tier } from "../store";
 import { Lots, LIFT } from "./Lots";
 import { CameraRig } from "./CameraRig";
 import { BuiltHouses, HouseLoading, HouseMeshes, SelectedHouse, builtModelFor, effectiveModel, pickBoxOf, planHouse, useHouseAssets } from "./HouseViews";
-import { Terrain, SiteRoads } from "./Terrain";
+import { SiteRoads, siteTrees } from "./Terrain";
+import { joinRoads } from "./city/streets";
+import { makeFrame } from "./city/frame";
+import { planCity } from "./city/plan";
+import { Land, makeSurface } from "./city/Land";
+import { Buildings } from "./city/Buildings";
+import { Homes } from "./city/Homes";
+import { Sea } from "./city/Sea";
+import { Trees } from "./city/Trees";
+import { Traffic } from "./city/Traffic";
+import { maskTexture } from "./city/landmap";
 import { Streets, streetTreeSpots, streetLampSpots } from "./Streets";
 import { StreetLamps } from "./Lamps";
 import { centroid, makeBuiltMask, polyRadius } from "./geo";
 import { makeGround } from "./ground";
 import { DaylightRig, ShadowKeeper, daylightAt } from "./Daylight";
-import { initialTier, makeGovernor, tierSettings } from "./quality";
+import { initialTier, LOW_POWER, makeGovernor, tierSettings } from "./quality";
 import { PerfProbe, PROBE } from "./PerfProbe";
 import { setNight } from "./glow";
 import { OVERLAY } from "./overlay";
@@ -76,6 +86,19 @@ function HourTween() {
   return null;
 }
 
+/** Lets time pass in the city: cars, boats, water, clouds and leaves move. Off with reduced motion, on the lightest tier and in test runs. */
+function Life({ on }: { on: boolean }) {
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => { if (on) invalidate(); }, [on, invalidate]);
+  useFrame((_, dt) => {
+    if (!on) return;
+    TIME.value += Math.min(dt, 0.1);
+    invalidate();
+  });
+  return null;
+}
+const REDUCED = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Tells the page when the site has actually been drawn, so the loading screen can lift. */
 function ReadySignal({ when }: { when: boolean }) {
   const frames = useRef(0);
@@ -110,10 +133,17 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   }, [lots]);
   const r = overview.radius;
 
-  const ground = useMemo(() => makeGround(lots, bounds, project.roads ?? [], project.amenities ?? []), [lots, bounds, project]);
-  const built = useMemo(() => makeBuiltMask(project), [project]);
-  const streetTrees = useMemo(() => streetTreeSpots(project.roads ?? []), [project]);
-  const lamps = useMemo(() => streetLampSpots(project.roads ?? [], streetTrees), [project, streetTrees]);
+  // the project's own roads, carried on to the city streets around the site
+  const roads = useMemo(() => joinRoads(project.roads ?? [], makeFrame(bounds)), [project, bounds]);
+  const ground = useMemo(() => makeGround(lots, bounds, roads, project.amenities ?? []), [lots, bounds, roads, project]);
+  const built = useMemo(() => makeBuiltMask({ ...project, roads }), [project, roads]);
+  const city = useMemo(() => planCity(ground, roads, project.amenities ?? [], LOW_POWER), [ground, roads, project]);
+  const mask = useMemo(() => maskTexture(ground, city.rect, LOW_POWER ? 256 : 384, city.woods), [ground, city]);
+  useEffect(() => () => mask.dispose(), [mask]);
+  const surface = useMemo(() => makeSurface(ground, LOW_POWER), [ground]);
+  const streetTrees = useMemo(() => streetTreeSpots(roads), [roads]);
+  const lamps = useMemo(() => streetLampSpots(roads, streetTrees), [roads, streetTrees]);
+  const trees = useMemo(() => ({ near: [...siteTrees(ground, built, streetTrees), ...city.trees.filter((t) => t.near)], far: city.trees.filter((t) => !t.near) }), [ground, built, streetTrees, city]);
   const hasRoads = !!project.roads?.length;
   const grassProps = useMemo(() => ({ ground, built, size: q.grass }), [ground, built, q.grass]);
   const light = useMemo(() => daylightAt(hour), [hour]);
@@ -167,19 +197,18 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
 
   return (
     <>
-      <fog attach="fog" args={[light.horizon, r * 3, r * 12]} />
-      <DaylightRig light={light} center={overview} radius={r} shadows={q.shadows} shadowMap={q.shadowMap} clouds={q.clouds} />
-      {/* image-based light built locally from soft panels; no HDR file is downloaded */}
-      <Environment resolution={64} frames={1}>
-        <Lightformer intensity={1.4} color="#ffffff" position={[0, 6, -8]} scale={[18, 6, 1]} />
-        <Lightformer intensity={0.7} color="#e8f0ff" position={[-9, 3, 4]} rotation-y={Math.PI / 2} scale={[14, 5, 1]} />
-        <Lightformer intensity={0.5} color="#fff1dc" position={[9, 2, 4]} rotation-y={-Math.PI / 2} scale={[14, 4, 1]} />
-        <Lightformer intensity={0.35} color="#9fb08a" position={[0, -6, 0]} rotation-x={Math.PI / 2} scale={[30, 30, 1]} />
-      </Environment>
+      {/* switches the haze in atmos.ts on; its colour and density come from there */}
+      <fog attach="fog" args={["#cfdfe9", 100, 9000]} />
+      <DaylightRig light={light} center={overview} radius={r} cityRadius={r + 900} sea={ground.sea} shadows={q.shadows} shadowMap={q.shadowMap} farMap={q.farMap} clouds={q.clouds} cloudShade={tier > 0} />
 
       <group visible={!showroom}>
-        <Terrain ground={ground} built={built} streetTrees={streetTrees} detail={tier === 0 ? 56 : 96} trees={q.trees} />
-        {hasRoads ? <Streets roads={project.roads!} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
+        <Land ground={ground} plan={city} mask={mask} surface={surface} light={LOW_POWER} />
+        <Buildings masses={city.masses} slabs={city.slabs} beacons={city.beacons} />
+        <Sea ground={ground} plan={city} mask={mask} mirror={q.mirror} light={LOW_POWER} />
+        <Traffic plan={city} roads={roads} heightAt={surface.at} sea={ground.sea} count={q.cars} />
+        <Homes spots={city.houses} heightAt={surface.at} />
+        <Trees near={trees.near} far={trees.far} light={LOW_POWER} share={q.trees} />
+        {hasRoads ? <Streets roads={roads} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
         {hasRoads && <StreetLamps spots={lamps} heightAt={ground.heightAt} night={light.night} />}
         <Lots lots={lots} pickBoxes={pickBoxes} grass={grassProps} />
         <BuiltHouses plans={builtPlans} visible={showHouses} />
@@ -196,12 +225,13 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
         </group>
       )}
 
-      <CameraRig focus={focus} overview={overview} bounds={bounds} lots={lots} roads={project.roads ?? []} heightAt={ground.heightAt} showroom={showroom} ready={ready} />
+      <CameraRig focus={focus} overview={overview} bounds={bounds} lots={lots} roads={roads} heightAt={ground.heightAt} showroom={showroom} ready={ready} />
       <ShadowKeeper watch={[builtPlans, selectedPlan, showroom, light, q.shadows, q.shadowMap, showHouses, q.trees]} />
       <SizeSync />
       {!TIER_FORCED && <Governor />}
       <ReadySignal when={assetsReady} />
       <HourTween />
+      <Life on={ready && tier > 0 && !REDUCED && !PROBE && !showroom} />
       {q.effects && <Suspense fallback={null}><Effects night={light.night} /></Suspense>}
       {PROBE && <PerfProbe />}
     </>
@@ -224,8 +254,8 @@ export function SiteScene({ project, models, onFail }: { project: Project; model
       shadows="soft"
       dpr={tierSettings(tier).dpr}
       resize={{ scroll: false, debounce: 0 }}
-      camera={{ fov: 42, near: 3, far: 9000 }}
-      gl={{ antialias: first < 2, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
+      camera={{ fov: 42, near: 2, far: 14000 }}
+      gl={{ antialias: first < 2, toneMapping: THREE.CustomToneMapping, toneMappingExposure: 1, powerPreference: "high-performance" }}
       // Pointer position is read from the canvas box at the moment of the event, never from a cached size,
       // so taps land on the right lot straight after a rotation or a browser bar sliding away.
       events={(store) => ({

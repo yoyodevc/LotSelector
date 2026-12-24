@@ -1,172 +1,14 @@
-// The land the subdivision sits on. The site is a clearing of fresh lawn; around it the land rolls on to the
-// horizon as a patchwork of fields and groves, with hills that fade into the haze. One mesh, drawn from the
-// middle of the site outwards, so it costs the same as the old site model did.
-import { useEffect, useMemo } from "react";
-import * as THREE from "three";
+// The planting of the subdivision itself, and paving for older projects that have no road data.
+import { useMemo } from "react";
 import type { Block } from "../api";
-import { useStore } from "../store";
 import type { BuiltMask, P } from "./geo";
-import { Forest, type TreeKind, type TreeSpot } from "./Forest";
-import { CORNER, fbm, rng, smooth, type Ground } from "./ground";
+import type { Kind, Tree } from "./city/plan";
+import { fbm, rng, smooth, type Ground } from "./ground";
 
 const slopeAt = (t: Ground, x: number, z: number) => {
   const e = 1.5;
   return Math.hypot(t.heightAt(x + e, z) - t.heightAt(x - e, z), t.heightAt(x, z + e) - t.heightAt(x, z - e)) / (2 * e);
 };
-
-/** Point on the rounded outline of the site for a direction (angle), as a unit vector stretched by the outline. */
-function squircleDir(a: number): [number, number] {
-  const u = Math.cos(a), v = Math.sin(a);
-  const s = Math.pow(Math.pow(Math.abs(u), CORNER) + Math.pow(Math.abs(v), CORNER), -1 / CORNER);
-  return [u * s, v * s];
-}
-
-// ground detail texture: a close-up of turf (thousands of short blades over darker soil and thatch),
-// neutral in colour so the vertex colours and the shader decide the hue
-function makeDetailTexture() {
-  const size = 512;
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#b4b4b0";
-  g.fillRect(0, 0, size, size);
-  const r = rng(11);
-  const wrap = (x: number, y: number, draw: (x: number, y: number) => void) => {
-    for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-      if (x + ox < -16 || x + ox > size + 16 || y + oy < -16 || y + oy > size + 16) continue;
-      draw(x + ox, y + oy);
-    }
-  };
-  // soft blotches of darker and lighter turf
-  for (let i = 0; i < 260; i++) {
-    const x = r() * size, y = r() * size, rad = 6 + r() * 22, v = r() < 0.5 ? 120 + r() * 40 : 200 + r() * 40;
-    wrap(x, y, (px, py) => {
-      const gr = g.createRadialGradient(px, py, 0, px, py, rad);
-      gr.addColorStop(0, `rgba(${v},${v},${v - 8},0.35)`);
-      gr.addColorStop(1, `rgba(${v},${v},${v - 8},0)`);
-      g.fillStyle = gr;
-      g.fillRect(px - rad, py - rad, rad * 2, rad * 2);
-    });
-  }
-  // blades
-  for (let i = 0; i < 26000; i++) {
-    const x = r() * size, y = r() * size, len = 2 + r() * 7, a = -Math.PI / 2 + (r() - 0.5) * 1.4;
-    const v = 140 + Math.floor(r() * 115);
-    g.strokeStyle = `rgba(${v},${v + Math.floor(r() * 8)},${v - Math.floor(r() * 22)},${0.35 + r() * 0.4})`;
-    g.lineWidth = 0.5 + r() * 0.9;
-    wrap(x, y, (px, py) => {
-      g.beginPath();
-      g.moveTo(px, py);
-      g.lineTo(px + Math.cos(a) * len, py + Math.sin(a) * len);
-      g.stroke();
-    });
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  return tex;
-}
-
-/** Ground material: lawn texture near the site, open meadow, scrub and forested hills further out. */
-function makeGroundMaterial(tex: THREE.Texture, t: Ground) {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, map: tex, roughness: 1 });
-  m.onBeforeCompile = (sh) => {
-    sh.uniforms.uSite = { value: new THREE.Vector4(t.cx, t.cz, t.halfX, t.halfZ) };
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vWorldG;")
-      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nvWorldG = (modelMatrix * vec4(transformed, 1.0)).xyz;");
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", `#include <common>
-        varying vec3 vWorldG; uniform vec4 uSite;
-        float gh(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float gnz(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(gh(i), gh(i + vec2(1, 0)), f.x), mix(gh(i + vec2(0, 1)), gh(i + vec2(1, 1)), f.x), f.y); }`)
-      .replace("#include <map_fragment>", `
-        {
-          // the turf texture at two scales (so it never visibly repeats) and patches of lusher and thinner grass
-          vec3 t1 = texture2D(map, vMapUv).rgb;
-          vec3 t2 = texture2D(map, vMapUv * 0.23 + vec2(0.37, 0.11)).rgb;
-          float macro = gnz(vWorldG.xz * 0.045) * 0.6 + gnz(vWorldG.xz * 0.16) * 0.4;
-          diffuseColor.rgb *= t1 * 1.3 * mix(vec3(1.0), t2 / 0.45, 0.45) * (0.82 + 0.36 * macro);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.08, 0.75), smoothstep(0.62, 0.9, macro) * 0.5);
-        }`)
-      .replace("#include <color_fragment>", `#include <color_fragment>
-        {
-          // distance outside the site's rounded outline, in metres (approximate)
-          vec2 q = abs(vWorldG.xz - uSite.xy) / uSite.zw;
-          float k = pow(pow(q.x, ${CORNER.toFixed(1)}) + pow(q.y, ${CORNER.toFixed(1)}), ${(1 / CORNER).toFixed(4)});
-          float out_ = max(0.0, k - 1.0) * min(uSite.z, uSite.w);
-          float wild = smoothstep(14.0, 70.0, out_);
-          if (wild > 0.001) {
-            // open country: meadow in soft drifts of fresher and drier grass, darker scrub where the woods are,
-            // and forested slopes higher up. No straight lines anywhere.
-            vec2 p = vWorldG.xz;
-            float m1 = gnz(p * 0.008) * 0.55 + gnz(p * 0.021 + 7.0) * 0.3 + gnz(p * 0.06 - 3.0) * 0.15;
-            float wood = smoothstep(0.52, 0.7, gnz(p * 0.0065 + 11.0) * 0.7 + gnz(p * 0.03) * 0.3);
-            vec3 meadow = mix(vec3(0.3, 0.47, 0.16), vec3(0.46, 0.5, 0.24), smoothstep(0.35, 0.8, m1));
-            vec3 scrub = vec3(0.14, 0.25, 0.1) * (0.85 + 0.3 * gnz(p * 0.09));
-            vec3 land = mix(meadow, scrub, wood);
-            // the hills and mountains: forest thickens with height
-            float high = smoothstep(18.0, 70.0, vWorldG.y + gnz(p * 0.01) * 20.0);
-            land = mix(land, vec3(0.12, 0.22, 0.1) * (0.8 + 0.4 * gnz(p * 0.02)), high * 0.85);
-            diffuseColor.rgb = mix(diffuseColor.rgb, land * (0.85 + 0.3 * diffuseColor.g), wild);
-          }
-        }`);
-  };
-  return m;
-}
-
-export function Terrain({ ground: t, built, streetTrees, detail, trees }: {
-  ground: Ground; built: BuiltMask; streetTrees: P[]; detail: number; trees: number;
-}) {
-  const tex = useMemo(makeDetailTexture, []);
-  const material = useMemo(() => makeGroundMaterial(tex, t), [tex, t]);
-  useEffect(() => () => material.dispose(), [material]);
-
-  const geometry = useMemo(() => {
-    // rings of the site outline: dense across the site, then stretching out to the horizon
-    const A = detail * 2, inner = Math.round(detail * 0.45), outer = Math.round(detail * 0.3);
-    const scales: number[] = [];
-    for (let k = 0; k <= inner; k++) scales.push(Math.pow(k / inner, 0.85) * 1.08);
-    for (let k = 1; k <= outer; k++) scales.push(1.08 * Math.pow(70, Math.pow(k / outer, 1.15)));
-    const R = scales.length;
-    const pos = new Float32Array(A * R * 3), col = new Float32Array(A * R * 3), uv = new Float32Array(A * R * 2);
-    const idx: number[] = [];
-    const c = new THREE.Color(), dry = new THREE.Color("#a3a76a");
-    for (let j = 0; j < R; j++) for (let i = 0; i < A; i++) {
-      const [u, v] = squircleDir((i / A) * Math.PI * 2);
-      const x = t.cx + u * t.halfX * scales[j], z = t.cz + v * t.halfZ * scales[j], k = j * A + i;
-      pos.set([x, t.heightAt(x, z) - 0.08, z], k * 3);
-      uv.set([x / 7, z / 7], k * 2);
-      const n1 = fbm(x * 0.06, z * 0.06, 3), n2 = fbm(x * 0.012 + 40, z * 0.012, 3);
-      const lawn = 1 - smooth(0, 34, t.outside(x, z));
-      // fresh lawn around the lots, a little drier further out
-      c.setRGB(0.27 + 0.1 * n1 + 0.02 * lawn, 0.44 + 0.12 * n1 + 0.03 * lawn, 0.17 + 0.05 * n1);
-      c.lerp(dry, smooth(0.4, 0.85, n2) * 0.3 * (1 - lawn));
-      col.set([c.r, c.g, c.b], k * 3);
-      if (j < R - 1) {
-        const a = k, b = j * A + ((i + 1) % A), cc = (j + 1) * A + i, d = (j + 1) * A + ((i + 1) % A);
-        idx.push(a, b, cc, b, d, cc);
-      }
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    return g;
-  }, [t, detail]);
-  useEffect(() => () => geometry.dispose(), [geometry]);
-
-  return (
-    <group>
-      <mesh geometry={geometry} material={material} receiveShadow />
-      <Vegetation t={t} built={built} streetTrees={streetTrees} density={trees} />
-    </group>
-  );
-}
 
 function blockBoxes(blocks: Block[]) {
   return blocks
@@ -217,54 +59,24 @@ export function SiteRoads({ blocks }: { blocks: Block[] }) {
   );
 }
 
-/** A frame of trees around the site and palms along its streets. Far fewer than before: the lots are the subject. */
-function Vegetation({ t, built, streetTrees, density }: { t: Ground; built: BuiltMask; streetTrees: P[]; density: number }) {
-  const showTrees = useStore((s) => s.layers.trees);
-  const trees = useMemo(() => {
-    const r = rng(7);
-    const out: TreeSpot[] = [];
-    const tree = (x: number, z: number, kind: TreeKind, s: number) => out.push({ x, y: t.heightAt(x, z) - 0.15, z, s, rot: r() * Math.PI * 2, tint: r(), kind });
-    const want = Math.round(Math.min(260, 90 + (t.halfX + t.halfZ) * 0.35) * density);
-    for (let i = 0; i < 6000 && out.length < want; i++) {
-      const x = t.cx + (r() * 2 - 1) * t.halfX, z = t.cz + (r() * 2 - 1) * t.halfZ;
-      if (!t.inside(x, z, 7)) continue;
-      if (built(x, z) || built(x + 3, z) || built(x - 3, z) || built(x, z + 3) || built(x, z - 3)) continue;
-      const d = t.outside(x, z);
-      if (d < 5 || slopeAt(t, x, z) > 0.7) continue;
-      // groves, denser toward the edge so the middle stays open
-      const forest = fbm(x * 0.03 + 9, z * 0.03 - 4, 3);
-      if (r() > (0.1 + forest * 0.7) * smooth(4, 30, d)) continue;
-      const kind: TreeKind = forest < 0.45 && r() < 0.35 ? "shrub" : r() < 0.22 ? "palm" : "broad";
-      tree(x, z, kind, kind === "shrub" ? 0.8 + r() * 0.9 : kind === "palm" ? 0.85 + r() * 0.3 : 0.7 + r() * 0.55);
-    }
-    // coconut palms along the subdivision's streets
-    for (const [x, z] of streetTrees) tree(x, z, "palm", 0.8 + r() * 0.2);
-    return out;
-  }, [t, built, streetTrees, density]);
-
-  // the country around: loose groves and lone trees in the meadows
-  const country = useMemo(() => {
-    const r = rng(19);
-    const out: TreeSpot[] = [];
-    const want = Math.round(340 * density);
-    const reach = Math.max(t.halfX, t.halfZ) + 520;
-    const add = (x: number, z: number, kind: TreeKind, s: number) => {
-      const d = t.outside(x, z);
-      if (d < 62 || Math.hypot(x - t.cx, z - t.cz) > reach) return;
-      out.push({ x, y: t.heightAt(x, z) - 0.2, z, s, rot: r() * Math.PI * 2, tint: r(), kind });
-    };
-    for (let guard = 0; out.length < want && guard < 20000; guard++) {
-      const a = r() * Math.PI * 2, dist = 60 + Math.pow(r(), 1.4) * 460;
-      const x = t.cx + Math.cos(a) * (t.halfX + dist), z = t.cz + Math.sin(a) * (t.halfZ + dist);
-      if (fbm(x * 0.012 - 2, z * 0.012 + 6, 3) < 0.56 && r() > 0.06) continue; // groves, with the odd lone tree
-      add(x, z, r() < 0.12 ? "palm" : "broad", 0.9 + r() * 0.7);
-    }
-    return out;
-  }, [t, density]);
-  return (
-    <>
-      <Forest spots={trees} visible={showTrees} />
-      <Forest spots={country} visible={showTrees} shadows={false} />
-    </>
-  );
+/** Trees and shrubs inside the subdivision: groves on its open edges and palms along its streets. */
+export function siteTrees(t: Ground, built: BuiltMask, streetTrees: P[]): Tree[] {
+  const r = rng(7);
+  const out: Tree[] = [];
+  const tree = (x: number, z: number, kind: Kind, s: number) => out.push({ x, y: t.heightAt(x, z) - 0.15, z, s, tint: r(), kind, near: true });
+  const want = Math.round(Math.min(260, 90 + (t.halfX + t.halfZ) * 0.35));
+  for (let i = 0; i < 6000 && out.length < want; i++) {
+    const x = t.cx + (r() * 2 - 1) * t.halfX, z = t.cz + (r() * 2 - 1) * t.halfZ;
+    if (!t.inside(x, z, 7)) continue;
+    if (built(x, z) || built(x + 3, z) || built(x - 3, z) || built(x, z + 3) || built(x, z - 3)) continue;
+    const d = t.outside(x, z);
+    if (d < 5 || slopeAt(t, x, z) > 0.7) continue;
+    // groves, denser toward the edge so the middle stays open
+    const forest = fbm(x * 0.03 + 9, z * 0.03 - 4, 3);
+    if (r() > (0.1 + forest * 0.7) * smooth(4, 30, d)) continue;
+    const kind: Kind = forest < 0.45 && r() < 0.35 ? "shrub" : r() < 0.14 ? "palm" : r() < 0.18 ? "flame" : r() < 0.35 ? "rain" : "broad";
+    tree(x, z, kind, kind === "shrub" ? 0.8 + r() * 0.9 : kind === "palm" ? 0.85 + r() * 0.3 : 0.6 + r() * 0.5);
+  }
+  for (const [x, z] of streetTrees) tree(x, z, "palm", 0.72 + r() * 0.16);
+  return out;
 }

@@ -5,18 +5,19 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OC } from "three-stdlib";
-import type { Lot, Road } from "../api";
+import type { Lot } from "../api";
 import { useStore } from "../store";
-import { centroid, smoothLine } from "./geo";
+import { centroid, lineOf, type SceneRoad } from "./geo";
 import type { SiteBounds } from "./ground";
 import { daylightAt } from "./Daylight";
+import { PROBE_VIEW } from "./PerfProbe";
 
 interface Props {
   focus: { x: number; y: number; z: number; radius: number } | null;
   overview: { x: number; z: number; radius: number };
   bounds: SiteBounds;
   lots: Lot[];
-  roads: Road[];
+  roads: SceneRoad[];
   heightAt: (x: number, z: number) => number;
   /** model viewer: orbit this box instead of the site */
   showroom: { x: number; y: number; z: number; radius: number } | null;
@@ -137,7 +138,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     return { target, pos: target.clone().addScaledVector(dir, fitPoints(corners, target, dir, 0.9)) };
   };
 
-  const roadLines = useMemo(() => roads.map((r) => ({ r, line: smoothLine(r.points, 2) })), [roads]);
+  const roadLines = useMemo(() => roads.map((r) => ({ r, line: lineOf(r) })), [roads]);
   /** Standing on the road: in front of the selected lot, or looking down the main street. */
   const streetGoal = (): Goal => {
     if (!roadLines.length) return lotGoal(true);
@@ -326,6 +327,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   }, [gl, lots, showroom, overview, bounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useFrame((_, dt) => {
+    if (PROBE_VIEW.on) return;
     const c = controls.current;
     // ease the optical centre toward the middle of the free area
     const o = offset.current;
@@ -375,7 +377,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const guarding = useRef(false);
   const guard = () => {
     const c = controls.current;
-    if (!c || guarding.current) return;
+    if (!c || guarding.current || PROBE_VIEW.on) return;
     guarding.current = true;
     if (!showroom) {
       const before = c.target.clone();

@@ -28,12 +28,3 @@ export function looksLikeGlass(m: THREE.Material) {
   if (m.transparent && m.opacity < 0.9) return true;
   return (s.metalness ?? 0) >= 0.3 && (s.roughness ?? 1) <= 0.2;
 }
-
-/** The sky as the water sees it: kept current by the daylight rig, read by reflective surfaces. */
-export const SKY = {
-  uHorizon: { value: new THREE.Color("#dde7ec") },
-  uZenith: { value: new THREE.Color("#4c84c8") },
-  uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-  uSunColor: { value: new THREE.Color("#fff2d6") },
-  uNight: NIGHT,
-};
