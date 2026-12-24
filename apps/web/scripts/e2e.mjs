@@ -1,6 +1,7 @@
 // End-to-end check of the 3D map against the built demo.
 //   VITE_DEMO=true npm run build && node apps/web/scripts/serve-dist.mjs 4173 &
-//   node apps/web/scripts/e2e.mjs [--base http://localhost:4173]
+//   node apps/web/scripts/e2e.mjs [--base http://localhost:4173] [--only desktop,phone]
+// Parts: desktop, views, keys, link, phone, broken, lots, landing, tour, weak. They do not depend on each other, so they can run side by side.
 // Needs Playwright with Chromium. Exits non-zero if any check fails.
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
@@ -13,6 +14,7 @@ const { chromium } = require("playwright");
 const here = dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
 const BASE = arg("base", "http://localhost:4173");
+const only = arg("only", ""), part = (name) => !only || only.split(",").includes(name);
 const seed = JSON.parse(readFileSync(resolve(here, "../public/demo/seed.json"), "utf8"));
 const lotById = (id) => seed.lots.find((l) => l.id === id);
 const centre = (l) => [l.polygon.reduce((s, p) => s + p[0], 0) / l.polygon.length, l.elevation + 0.4, l.polygon.reduce((s, p) => s + p[1], 0) / l.polygon.length];
@@ -22,8 +24,9 @@ let failed = 0;
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok }); if (!ok) failed++; console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`); };
 
-async function open(path, { phone = false, viewport, setup } = {}) {
-  const ctx = await browser.newContext({ viewport: viewport ?? (phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }), hasTouch: phone, isMobile: phone, deviceScaleFactor: 1 });
+/** Camera moves are cut short (reduced motion) except where they are what is tested: without a graphics chip they take long. */
+async function open(path, { phone = false, viewport, setup, motion = false } = {}) {
+  const ctx = await browser.newContext({ viewport: viewport ?? (phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }), hasTouch: phone, isMobile: phone, deviceScaleFactor: 1, reducedMotion: motion ? "no-preference" : "reduce" });
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
@@ -69,7 +72,7 @@ const cameraOk = async (page) => {
 };
 
 // ---------- desktop ----------
-{
+if (part("desktop")) {
   const { ctx, page, errors } = await open("/map?probe=1");
   check("map loads with one canvas", (await page.locator("canvas").count()) === 1);
   check("loaded map shows the status legend", await page.locator(".legend").isVisible());
@@ -85,6 +88,7 @@ const cameraOk = async (page) => {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(300);
   check("Escape clears the selection", selected(page) === null);
+  await settle(page); // the picture slides back to the middle once the drawer is gone
 
   const b = await freeLot(page, [10, 11, 9, 20]);
   await page.mouse.click(b.p.x, b.p.y);
@@ -117,10 +121,23 @@ const cameraOk = async (page) => {
   await page.fill("#lot-search", "");
   await settle(page);
 
-  // presets
+  check("no console errors on desktop", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+// ---------- desktop: views, houses ----------
+if (part("views")) {
+  const { ctx, page, errors } = await open("/map?probe=1");
+
+  // presets, with a lot selected so that "Lot view" is on
+  await page.fill("#lot-search", "B-07");
+  await page.keyboard.press("Enter");
+  await page.fill("#lot-search", "");
+  await page.waitForSelector(".drawer h2");
+  await settle(page);
   for (const name of ["Plan view", "Street view", "Lot view", "Overview, reset view"]) {
     const before = await page.evaluate(() => window.__lotScene.camera().position.join());
-    await page.getByRole("button", { name }).click();
+    await page.getByRole("button", { name, exact: true }).click();
     await page.waitForTimeout(500);
     await settle(page);
     const after = await page.evaluate(() => window.__lotScene.camera().position.join());
@@ -152,8 +169,15 @@ const cameraOk = async (page) => {
   await page.waitForTimeout(300);
   check("house can be swapped from the drawer", (await place.getAttribute("aria-pressed")) !== pressed);
 
+  check("no console errors on the views", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+// ---------- desktop: keyboard, list, lost context ----------
+if (part("keys")) {
+  const { ctx, page, errors } = await open("/map?probe=1");
+
   // keyboard
-  await page.keyboard.press("Escape");
   await page.locator(".canvas-wrap").focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Tab");
@@ -183,12 +207,12 @@ const cameraOk = async (page) => {
   await page.evaluate(() => window.__lose.restoreContext());
   await page.waitForTimeout(1500);
   check("context loss shows a notice and recovers", noticed === 1 && (await page.locator(".notice").count()) === 0 && (await page.evaluate(() => window.__lotScene != null)));
-  check("no console errors on desktop", errors.length === 0, errors.slice(0, 3).join(" | "));
+  check("no console errors with the keyboard and the list", errors.length === 0, errors.slice(0, 3).join(" | "));
   await ctx.close();
 }
 
 // ---------- deep link ----------
-{
+if (part("link")) {
   const { ctx, page, errors } = await open("/map?probe=1&lot=12");
   check("?lot= deep link selects on first load", (await page.locator(".drawer h2").innerText()).includes(lotById(12).lotNumber) && selected(page) === "12");
   check("no console errors on deep link", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -196,7 +220,7 @@ const cameraOk = async (page) => {
 }
 
 // ---------- phone, with rotation ----------
-{
+if (part("phone")) {
   const { ctx, page, errors } = await open("/map?probe=1", { phone: true });
   const a = await freeLot(page, [12, 11, 10, 9, 20, 21, 5]);
   await page.touchscreen.tap(a.p.x, a.p.y);
@@ -238,7 +262,7 @@ const cameraOk = async (page) => {
 }
 
 // ---------- bad model files ----------
-{
+if (part("broken")) {
   const { ctx, page, errors } = await open("/map?probe=1", { setup: async (page) => {
     await page.route("**/uploads/models/cottage.glb", (r) => r.fulfill({ status: 200, contentType: "model/gltf-binary", body: Buffer.from("this is not a model") }));
     await page.route("**/uploads/models/villa.glb", (r) => r.fulfill({ status: 500, body: "boom" }));
@@ -248,16 +272,67 @@ const cameraOk = async (page) => {
 }
 
 // ---------- 250 lots ----------
-{
+if (part("lots")) {
   const { ctx, page, errors } = await open("/map?probe=1", { setup: (page) => page.route("**/demo/seed.json", (r) => r.fulfill({ json: stressSeed(seed, 250) })) });
   const info = await page.evaluate(() => window.__lotScene.last);
-  check("250 lots draw in under 60 calls for the whole scene", info.calls > 0 && info.calls < 60, `${info.calls} calls`);
+  check("250 lots draw in under 100 calls, city included", info.calls > 0 && info.calls < 100, `${info.calls} calls`);
   check("no console errors at 250 lots", errors.length === 0, errors.slice(0, 3).join(" | "));
   await ctx.close();
 }
 
+// ---------- the drone tour ----------
+if (part("tour")) {
+  const { ctx, page, errors } = await open("/map?probe=1", { motion: true, viewport: { width: 900, height: 560 } });
+  const home = await page.evaluate(() => window.__lotScene.camera().position);
+  await page.getByRole("button", { name: "Fly over the city" }).click();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__lotScene.seek(20));
+  await page.waitForTimeout(900);
+  const away = await page.evaluate(() => window.__lotScene.camera().position);
+  check("the tour flies out over the city", Math.hypot(away[0] - home[0], away[2] - home[2]) > 500, away.map(Math.round).join());
+  check("panels step aside during the tour", (await page.locator(".viewctl").evaluate((e) => getComputedStyle(e).pointerEvents)) === "none");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  await settle(page);
+  check("Escape ends the tour and brings the camera back to the lots", (await cameraOk(page)) && (await page.locator(".tourveil").count()) === 0);
+  await page.getByRole("button", { name: "Fly over the city" }).click();
+  await page.waitForTimeout(400);
+  await page.evaluate(() => window.__lotScene.seek(1000));
+  await page.waitForTimeout(900);
+  await settle(page);
+  const back = await page.evaluate(() => window.__lotScene.camera().position);
+  check("the tour ends by itself at the overview", (await page.locator(".tourveil").count()) === 0 && Math.hypot(...back.map((v, i) => v - home[i])) < 5, back.map(Math.round).join());
+  const a = await freeLot(page, [12, 11, 10, 9, 20, 21]);
+  await page.mouse.click(a.p.x, a.p.y);
+  await page.waitForTimeout(600);
+  check("lots can be picked again after the tour", selected(page) === String(a.id), `wanted ${a.id}, got ${selected(page)}`);
+  check("no console errors on the tour", errors.length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
+// ---------- a device that loses the map for good ----------
+if (part("weak")) {
+  const { ctx, page, errors } = await open("/map?probe=1&detail=1&tier=0", { viewport: { width: 900, height: 560 } });
+  const lose = () => page.evaluate(() => document.querySelector("canvas").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext());
+  const detail = () => page.evaluate(() => window.__lotScene?.store.getState().detail);
+  check("the ordinary city is built when asked for", (await detail()) === 1);
+  await lose();
+  await page.waitForFunction(() => window.__lotScene?.store.getState().detail === 0 && window.__lotScene.store.getState().sceneReady, null, { timeout: 40000 }).catch(() => {});
+  await settle(page);
+  check("a lost context is answered with the small city", (await detail()) === 0 && (await page.locator("canvas").count()) === 1 && (await page.evaluate(() => window.__lotScene.last.calls)) > 10);
+  const a = await freeLot(page, [12, 11, 10, 9, 20, 21]);
+  await page.mouse.click(a.p.x, a.p.y);
+  await page.waitForTimeout(600);
+  check("lots can be picked in the small city", selected(page) === String(a.id));
+  await lose();
+  await page.waitForSelector(".listview", { timeout: 15000 }).catch(() => {});
+  check("when that is lost too, the lots are shown as a list", (await page.locator(".listview tbody tr").count()) === seed.lots.length);
+  check("no console errors on the way down", errors.filter((e) => !/context/i.test(e)).length === 0, errors.slice(0, 3).join(" | "));
+  await ctx.close();
+}
+
 // ---------- landing page stays light ----------
-{
+if (part("landing")) {
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   const urls = [];

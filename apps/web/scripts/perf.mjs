@@ -2,6 +2,7 @@
 // Usage: build and serve the demo first, then run this.
 //   VITE_DEMO=true npm run build && npx vite preview --port 4173 &
 //   node scripts/perf.mjs --base http://localhost:4173 --label after --out ../../docs/3d-redesign/perf-after.json
+// --tier and --detail pin what the map would choose itself (0, 1 or 2). --only "phone,28 lots" measures one row, so rows can run side by side.
 // Needs Playwright with Chromium (npm i -D playwright, or a global install on NODE_PATH).
 // Headless Chromium draws with SwiftShader (software), so frame rates are far lower than on a real GPU.
 // Compare runs with each other, not with a phone.
@@ -16,7 +17,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const here = dirname(fileURLToPath(import.meta.url));
 const arg = (k, d) => { const i = process.argv.indexOf(`--${k}`); return i > 0 ? process.argv[i + 1] : d; };
-const BASE = arg("base", "http://localhost:4173"), LABEL = arg("label", "run"), OUT = arg("out", ""), TIER = arg("tier", "");
+const BASE = arg("base", "http://localhost:4173"), LABEL = arg("label", "run"), OUT = arg("out", ""), TIER = arg("tier", ""), DETAIL = arg("detail", ""), ONLY = arg("only", "");
 const seed = JSON.parse(readFileSync(resolve(here, "../public/demo/seed.json"), "utf8"));
 
 const PROFILES = [
@@ -29,6 +30,7 @@ const browser = await chromium.launch({ args: ["--use-gl=swiftshader", "--enable
 const rows = [];
 for (const profile of PROFILES) {
   for (const data of DATASETS) {
+    if (ONLY && ONLY !== `${profile.name},${data.name}`) continue;
     const ctx = await browser.newContext({ viewport: profile.viewport, deviceScaleFactor: profile.deviceScaleFactor, hasTouch: profile.touch, isMobile: profile.touch });
     const page = await ctx.newPage();
     if (data.lots) await page.route("**/demo/seed.json", (r) => r.fulfill({ json: stressSeed(seed, data.lots) }));
@@ -41,13 +43,13 @@ for (const profile of PROFILES) {
       try {
         const body = await res.body();
         if (/\.js(\?|$)/.test(url)) { sizes.js += body.length; sizes.jsGzip += gzipSync(body).length; }
-        else if (/\.(glb|json|wasm|png|svg|woff2?)(\?|$)/.test(url)) sizes.assets += body.length;
+        else if (/\.(glb|json|wasm|png|webp|svg|woff2?)(\?|$)/.test(url)) sizes.assets += body.length;
       } catch { /* redirected or aborted */ }
     });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e)));
     const t0 = Date.now();
-    await page.goto(`${BASE}/map?probe=1${TIER ? `&tier=${TIER}` : ""}`);
+    await page.goto(`${BASE}/map?probe=1${TIER ? `&tier=${TIER}` : ""}${DETAIL ? `&detail=${DETAIL}` : ""}`);
     await page.waitForSelector(".loading.done", { timeout: 180000 });
     const interactiveMs = Date.now() - t0;
     await page.waitForFunction(() => window.__lotScene && window.__lotScene.frames > 3, null, { timeout: 60000 });

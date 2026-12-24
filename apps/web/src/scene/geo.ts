@@ -1,4 +1,4 @@
-import type { Project } from "../api";
+import type { Project, Road } from "../api";
 
 export type P = [number, number];
 
@@ -19,6 +19,12 @@ export function smoothLine(ctrl: number[][], step = 1): P[] {
   pts.push([last[0], last[1]]);
   return pts;
 }
+
+/** A road as the scene draws it: the project's own road, with the stretch that joins it to the city streets baked in. */
+export interface SceneRoad extends Road { line?: P[]; /** index range of `line` that is the project's own road */ own?: [number, number] }
+
+/** Centre line of a road at about 1 m steps. */
+export const lineOf = (r: SceneRoad): P[] => r.line ?? smoothLine(r.points, 1);
 
 /** Unit normals (left-hand) along a polyline, averaged over a small window so ribbons do not kink. */
 export function normals(line: P[]): P[] {
@@ -42,10 +48,10 @@ export function pointInPoly(x: number, z: number, poly: number[][]) {
  * Occupancy grid (1 m cells) of everything built on the pad: lots, roads with sidewalks, turning circles.
  * Grass and trees ask it where they may not grow.
  */
-export function makeBuiltMask(project: Project) {
+export function makeBuiltMask(project: Omit<Project, "roads"> & { roads?: SceneRoad[] }) {
   const lots = project.blocks.flatMap((b) => b.lots);
   const pts = lots.flatMap((l) => l.polygon);
-  const M = 40;
+  const M = 70;
   const x0 = Math.floor(Math.min(...pts.map((p) => p[0])) - M), z0 = Math.floor(Math.min(...pts.map((p) => p[1])) - M);
   const W = Math.ceil(Math.max(...pts.map((p) => p[0])) + M) - x0, H = Math.ceil(Math.max(...pts.map((p) => p[1])) + M) - z0;
   const grid = new Uint8Array(W * H);
@@ -57,7 +63,7 @@ export function makeBuiltMask(project: Project) {
       }
   };
   for (const r of project.roads ?? []) {
-    const line = smoothLine(r.points, 0.8);
+    const line = lineOf(r);
     for (const p of line) mark(p[0], p[1], r.widthM / 2 + 3.2);
     if (r.endRadiusM) mark(line[line.length - 1][0], line[line.length - 1][1], r.endRadiusM + 3.2);
   }

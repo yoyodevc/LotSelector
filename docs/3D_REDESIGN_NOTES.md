@@ -1,4 +1,34 @@
-# 3D view redesign: what changed
+# 3D view: how it works and what changed
+
+## The city version (December 2026)
+
+The site now sits in a full city: a bay with a bridge, islands and boats, a downtown, suburbs with gardens, parks, schools, traffic, and real mountains behind it. Pictures are in `docs/3d-redesign/city-*.jpg`, numbers in `docs/3D_PERF.md`. No API response, Prisma schema or admin page was changed.
+
+The surroundings are an illustration. They are laid out around whatever lots the project has and do not show the real neighbourhood. The Display menu says so. For a real project, decide whether buyers should see a downtown and a bay that are not there.
+
+### Where things are
+- `scene/city/frame.ts` places everything with the city's own compass, so any site gets a city that fits: coast, downtown, boulevard, blocks.
+- `scene/city/plan.ts` plans streets, buildings, houses and trees. `streets.ts` and `landmap.ts` hold the road network and the ground map.
+- `scene/city/Land.tsx` draws all ground, roads and pavements in one shader. `relief.ts` and `Mountains.tsx` add the mountains.
+- `scene/city/Buildings.tsx`, `Homes.tsx`, `Trees.tsx`, `Gardens.tsx`, `Sea.tsx`, `Traffic.tsx` draw the rest, each in a few draw calls.
+- `scene/atmos.ts` holds the light, haze, shadows and tone curve that every material shares. `Daylight.tsx` sets the colours for the hour.
+- `scene/tour.ts` is the flight path of the Tour button.
+- `scene/quality.ts` decides how much a device gets.
+
+### Mountains: data and credit
+Height and colour come from a 21 km square of the Zambales range: Copernicus DEM GLO-30 and one Sentinel-2 picture (30 January 2023), reduced to `public/scene/relief.png`, `mountains.webp` and `mountains-small.webp`. The licence asks for this credit, which is in the Display menu. Keep it there as long as the files are used:
+
+> Contains modified Copernicus Sentinel data 2023. Copernicus DEM © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.
+
+### Demo houses
+The three demo models have more detail, and carry hints for the garden planner (where the door and the garage are). An installation that already has its own data gets the new files with `npm run refresh-models -w apps/api`. That does not touch the database.
+
+### Tests
+`scripts/e2e.mjs` has 55 checks. `--only desktop,phone` runs some of its parts. New: the tour, and a device that loses its graphics context for good.
+
+---
+
+# The earlier redesign
 
 This goes with `docs/3D_PERF.md` (numbers) and `docs/3d-redesign/` (before and after screenshots). It follows the task list in `3D_REDESIGN_TASKS.md`. No API response, Prisma schema or admin page was changed.
 
@@ -50,6 +80,7 @@ This goes with `docs/3D_PERF.md` (numbers) and `docs/3d-redesign/` (before and a
 - View buttons are icons only on phones.
 
 ## What was removed on purpose
+Some of this came back later in another form: the sky, clouds and stars, the neighbourhood, and movement (see the city version above).
 - Sky dome shader, stars, moon with real phase, clouds and the live clock. What is left is a time of day slider from 5 AM to 7:30 PM that moves the real sun for the site, with a paper to sky backdrop. The default is a fixed 10 AM so the site always looks its best on first load.
 - Neighbour streets and houses outside the subdivision, and the cut-away rock strata around the terrain.
 - Wind animation on trees and grass, and the selection pulse.
@@ -68,7 +99,7 @@ This goes with `docs/3D_PERF.md` (numbers) and `docs/3d-redesign/` (before and a
 ```
 VITE_DEMO=true npm run build
 node apps/web/scripts/serve-dist.mjs 4173
-node apps/web/scripts/e2e.mjs          # 42 checks
+node apps/web/scripts/e2e.mjs          # all checks
 node apps/web/scripts/perf.mjs --label mine   # add --tier 2 to force High
 node apps/web/scripts/shots.mjs --prefix mine
 ```

@@ -1,10 +1,9 @@
 import "dotenv/config";
 import { PrismaClient, LotStatus } from "@prisma/client";
 import bcrypt from "bcryptjs";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeHouseGlb, makeThumbSvg } from "./placeholders.js";
+import { DEMO_HOUSES, writeDemoHouses } from "./demo-houses.js";
 import { designSubdivision, padElevation, shoelace } from "./layout.js";
 
 const prisma = new PrismaClient();
@@ -26,9 +25,6 @@ const area = (p: number[][]) => {
 };
 
 async function main() {
-  fs.mkdirSync(path.join(uploads, "models"), { recursive: true });
-  fs.mkdirSync(path.join(uploads, "thumbs"), { recursive: true });
-
   // wipe in dependency order so seed is re-runnable
   await prisma.inquiry.deleteMany();
   await prisma.auditLog.deleteMany();
@@ -49,15 +45,9 @@ async function main() {
     data: { email: STAFF_EMAIL, passwordHash: await bcrypt.hash(STAFF_PASSWORD, 10), role: "staff" },
   });
 
-  const defs = [
-    { kind: "cottage" as const, name: "Cottage", area: 64, bed: 2, bath: 1, desc: "Single-storey starter home with a front porch and a chimney.", pal: { wall: "#efe6d2", wall2: "#d9c9a8", roof: "#8e4b3a", trim: "#fbfaf6", door: "#5b3a29" } },
-    { kind: "family" as const, name: "Family Two-Storey", area: 162, bed: 3, bath: 2, desc: "Two storeys with an attached single garage and three bedrooms upstairs.", pal: { wall: "#e9ecee", wall2: "#c9d2d6", roof: "#3d4652", trim: "#ffffff", door: "#2f4a5c" } },
-    { kind: "villa" as const, name: "Grand Villa", area: 228, bed: 4, bath: 3, desc: "L-shaped two-storey villa with a flat-roofed living wing and a covered entrance.", pal: { wall: "#f4f3ef", wall2: "#cfc6b5", roof: "#455c4f", trim: "#ffffff", door: "#6b4a33" } },
-  ];
+  writeDemoHouses(uploads);
   const models = [];
-  for (const d of defs) {
-    fs.writeFileSync(path.join(uploads, "models", `${d.kind}.glb`), makeHouseGlb(d.kind, d.pal));
-    fs.writeFileSync(path.join(uploads, "thumbs", `${d.kind}.svg`), makeThumbSvg(d.kind, d.name, d.pal));
+  for (const d of DEMO_HOUSES) {
     models.push(
       await prisma.houseModel.create({
         data: {

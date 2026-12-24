@@ -91,7 +91,7 @@ label { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-w
 .statuslist label + label { border-top: 1px solid var(--line); }
 .statuslist label:hover { background: var(--sunk); }
 .statuslist input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
-.statuslist .count { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.statuslist .count { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); background: none; padding: 0; }
 .statuslist label.off { color: var(--faint); }
 .range-field { display: flex; flex-direction: column; gap: 6px; }
 .range-field .row { justify-content: space-between; }
@@ -466,3 +466,14 @@ html.showroom .streetname, html.showroom .placename, html.showroom .dim, html.sh
   .skyctl button { padding: 8px; }
   .drawer ~ .skyctl { display: none; }
 }
+
+/* the drone tour: panels step aside, a tap anywhere ends it */
+.app > .overlay, .app > .drawer, .app > .find { transition: opacity .35s; }
+.touring > .overlay, .touring > .drawer, .touring > .find { opacity: 0; pointer-events: none; }
+.tourveil { position: absolute; inset: 0; z-index: 6; cursor: pointer; }
+.tourveil button { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; padding: 11px 18px; font-size: 14px; white-space: nowrap; background: var(--ink); color: var(--paper); border-color: var(--ink); box-shadow: var(--shadow); }
+.tourveil button:hover { background: var(--ink); color: var(--paper); filter: brightness(1.25); }
+.display-menu .sources { font-size: 10.5px; line-height: 1.4; border-top: 1px solid var(--line); padding: 8px 8px 4px; margin: 4px 0 0; }
+/* names float over the lots, so from downtown they would hang in front of the towers */
+.streetname, .placename { transition: opacity .3s; }
+.touring .streetname, .touring .placename { opacity: 0; }

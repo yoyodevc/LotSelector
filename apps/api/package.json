@@ -9,7 +9,9 @@
     "seed": "tsx src/seed.ts",
     "test": "node --import tsx --test test/smoke.test.ts",
     "typecheck": "tsc --noEmit",
-    "export-demo": "tsx src/export-demo.ts"
+    "export-demo": "tsx src/export-demo.ts",
+    "regrade": "tsx src/regrade.ts",
+    "refresh-models": "tsx src/refresh-models.ts"
   },
   "dependencies": {
     "@prisma/client": "^6.0.0",
