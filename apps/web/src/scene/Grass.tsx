@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { withAtmosphere } from "./atmos";
 import type { Lot } from "../api";
 import { useStore } from "../store";
 import { distToEdges, pointInPoly, type BuiltMask } from "./geo";
@@ -92,6 +93,7 @@ export function GrassField({ lots, ground: t, built, size, lift, hoverLift, lotT
     const centre = { value: new THREE.Vector2() };
     const m = new THREE.MeshStandardMaterial({ roughness: 0.95, side: THREE.DoubleSide });
     m.onBeforeCompile = (s) => {
+      withAtmosphere(s);
       Object.assign(s.uniforms, uniforms, {
         uGround: { value: baked.ground }, uInfo: { value: baked.info }, uRect: { value: baked.rect }, uTexSize: { value: baked.size },
         uCentre: centre, uSpacing: { value: spacing }, uHalf: { value: (size * spacing) / 2 },
@@ -152,14 +154,16 @@ export function GrassField({ lots, ground: t, built, size, lift, hoverLift, lotT
           transformed.xz = mat2(cy, -sy, sy, cy) * transformed.xz;
           transformed += vec3(root.x, y, root.y);
           // colour: dark at the root, sunlit tips, a mix of fresh and drier blades
-          vec3 fresh = mix(vec3(0.15, 0.27, 0.07), vec3(0.3, 0.44, 0.13), aBlade.x);
-          vec3 dry = mix(vec3(0.27, 0.29, 0.12), vec3(0.46, 0.45, 0.22), aBlade.x);
+          vec3 fresh = mix(vec3(0.085, 0.150, 0.035), vec3(0.200, 0.300, 0.080), aBlade.x);
+          vec3 dry = mix(vec3(0.150, 0.165, 0.060), vec3(0.310, 0.300, 0.140), aBlade.x);
           float dryness = smoothstep(0.55, 0.95, gn(root * 0.07 + 5.0)) * 0.55 + step(0.97, gh1(cell + bn * 7.1)) * 0.4;
           vGrass = mix(fresh, dry, clamp(dryness, 0.0, 1.0)) * (0.9 + 0.18 * h1);`)
 ;
       s.fragmentShader = s.fragmentShader
         .replace("#include <common>", "#include <common>\nvarying vec3 vGrass;")
-        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vGrass;");
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb = vGrass;")
+        // a blade is lit like the lawn it grows from, whichever side of it faces the camera
+        .replace("#include <normal_fragment_begin>", "float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;");
     };
     return { geometry: g, material: m, centre };
   }, [size, spacing, baked, uniforms, lift, hoverLift]);

@@ -6,7 +6,7 @@ import { Icon, Wordmark } from "./components/Icon";
 import { SiteScene } from "./scene/SiteScene";
 import { LotDrawer } from "./components/LotDrawer";
 import { FindPanel } from "./components/FindPanel";
-import { SkyControl, ViewControls } from "./components/ViewControls";
+import { SkyControl, TourVeil, ViewControls } from "./components/ViewControls";
 import { LotList } from "./components/LotList";
 import { ModelPreviewModal } from "./components/ModelPreviewModal";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -90,6 +90,7 @@ export function Viewer() {
   const modelLoads = useStore((s) => s.modelLoads);
   const notice = useStore((s) => s.notice);
   const focusId = useStore((s) => s.focusId);
+  const touring = useStore((s) => s.tour);
   const modalOpen = useStore((s) => s.modalModelId != null);
   const loads = Object.values(modelLoads);
   const bytes = loads.reduce((t, l) => t + (l.done ? 1 : l.total ? l.loaded / l.total : 0), 0);
@@ -125,7 +126,7 @@ export function Viewer() {
   const available = lots.filter((l) => l.status === "available").length;
 
   return (
-    <div className="app">
+    <div className={`app${touring ? " touring" : ""}`}>
       {webgl && (
         <div
           className="canvas-wrap"
@@ -189,6 +190,7 @@ export function Viewer() {
             <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M14 3 L18 15 L14 13 L10 15 Z" fill="var(--accent)" /><path d="M14 25 L10 15 L14 13 L18 15 Z" fill="var(--line-strong)" /></svg>
           </button>
           <SkyControl />
+          <TourVeil />
           {hint && sceneReady && selId == null && !modalOpen && <p className="overlay hint" role="status">{matchMedia("(pointer: coarse)").matches ? "Tap" : "Click"} a lot to see details</p>}
         </>
       )}

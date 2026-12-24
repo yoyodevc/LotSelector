@@ -1,8 +1,60 @@
-# 3D view: speed before and after
+# 3D view: speed
+
+The first part is about the map as it is now, with the city around the site. The second part, from the earlier redesign, is kept for comparison.
+
+## The city version
+
+Raw numbers: `docs/3d-redesign/perf-city.json`. They come from a machine without a graphics chip, where the browser draws on the CPU. Draw calls, triangles, textures and download size carry over to real devices. Frame rates and loading times do not, and nobody has timed this on a real phone or PC yet.
+
+There are now two separate choices:
+
+- **How much is built** (`detail`): 0 for weak phones, 1 for ordinary phones and small laptops, 2 for everything else. Chosen once, from the chip name, cores and memory, and corrected by timing two frames behind the loading screen.
+- **How it is drawn** (`tier`): Low, Medium or High, which can change while the map runs.
+
+| | | Low (weak phones) | Medium (phones) | High (computers) |
+|---|---|---|---|---|
+| 28 lots | Draw calls | 60 | 59 | 98 |
+| | Triangles | 225,707 | 371,415 | 935,370 |
+| | Textures | 15 | 21 | 52 |
+| 250 lots | Draw calls | 80 | 80 | 126 |
+| | Triangles | 1,048,989 | 1,220,475 | 2,041,402 |
+| All | JavaScript for the map (gzip) | 399 KB | 399 KB | 553 KB |
+
+One frame on the CPU renderer, 393 by 780 phone screen, same machine and same day:
+
+| | Before the city | Now |
+|---|---|---|
+| Medium | 607 ms | 662 ms |
+| Low | 297 ms | 176 ms |
+
+So a weak phone has less work to do than before, although it now shows a city, and an ordinary phone has about a tenth more.
+
+### Sharpness on phones
+
+Phones used to get 1.5 pixels per CSS pixel whatever they could do, on screens that have two and a half to three. That looks soft. Now the map times a real frame behind the loading screen and picks the sharpness that fits in 11 ms, up to the full screen on iPhones and 2.25 on Android, where asking for too much memory can cost the whole map.
+
+A slow beat alone no longer lowers the quality. iPhones draw web pages at 30 pictures a second in Low Power Mode, when warm, and inside another page until they are touched. The map times a frame first, and only steps down when the phone is really working that long.
+
+### When a device cannot cope
+
+1. Slow frames give up extra sharpness, then a tier, then picture size while things move. The picture is sharp again as soon as it stands still.
+2. If the graphics context is lost, the small city is built instead and remembered for 30 days.
+3. If that is lost too, the lots are shown as a list with a message.
+
+`scripts/e2e.mjs --only weak` plays through 2 and 3.
+
+### Still open
+
+- A run on a real mid-range Android phone and on an ordinary PC.
+- 250 lots: about 1 million triangles on Low, mostly the demo houses, which have more detail now. A real project of that size would want lighter house models for distant lots.
+
+---
+
+# The earlier redesign: before and after
 
 Raw numbers are in `docs/3d-redesign/perf-before.json` and `perf-after.json`. Both come from `apps/web/scripts/perf.mjs` on the same machine, against the demo build.
 
-## Read this first
+### Read this first
 
 The machine these were measured on has no GPU. Chromium draws WebGL on the CPU there (SwiftShader), so the frame rates below are a few frames per second for both the old and the new scene. They are only good for comparing before with after. They say nothing about what a real phone will show.
 

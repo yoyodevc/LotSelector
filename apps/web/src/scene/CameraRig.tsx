@@ -5,18 +5,21 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import type { OrbitControls as OC } from "three-stdlib";
-import type { Lot, Road } from "../api";
+import type { Lot } from "../api";
 import { useStore } from "../store";
-import { centroid, smoothLine } from "./geo";
+import { centroid, lineOf, type SceneRoad } from "./geo";
 import type { SiteBounds } from "./ground";
 import { daylightAt } from "./Daylight";
+import { PROBE_VIEW } from "./PerfProbe";
+import { makeFrame } from "./city/frame";
+import { makeTour, type Tour } from "./tour";
 
 interface Props {
   focus: { x: number; y: number; z: number; radius: number } | null;
   overview: { x: number; z: number; radius: number };
   bounds: SiteBounds;
   lots: Lot[];
-  roads: Road[];
+  roads: SceneRoad[];
   heightAt: (x: number, z: number) => number;
   /** model viewer: orbit this box instead of the site */
   showroom: { x: number; y: number; z: number; radius: number } | null;
@@ -32,6 +35,7 @@ type Goal = { target: THREE.Vector3; pos: THREE.Vector3 };
 function freeRect(canvas: HTMLElement) {
   const r = canvas.getBoundingClientRect();
   const q = (sel: string) => document.querySelector(sel)?.getBoundingClientRect();
+  if (useStore.getState().tour) return { x: 0, y: 0, w: r.width, h: r.height, W: r.width, H: r.height }; // the panels have stepped aside
   const modal = q(".modal-canvas");
   if (modal && modal.width > 0) return { x: modal.left - r.left, y: modal.top - r.top, w: modal.width, h: modal.height, W: r.width, H: r.height };
   let left = r.left, right = r.right, top = r.top, bottom = r.bottom;
@@ -61,11 +65,15 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const lastView = useRef(view.n);
   const reduced = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const free = useRef({ x: 0, y: 0, w: 1, h: 1, W: 1, H: 1 });
-  const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
+  const offset = useRef({ x: 0, y: 0, tx: 0, ty: 0, sky: 0 });
   const saved = useRef<Goal | null>(null);
   const maxDistance = useRef(overview.radius * 5);
   /** the opening camera sweep: eased in spherical coordinates around the site, so it arcs instead of cutting across */
   const intro = useRef<{ from: THREE.Spherical; to: THREE.Spherical; target: THREE.Vector3; t0: number; dur: number } | null>(null);
+
+  /** At a low angle the picture slides down so the skyline and the sky get the top of the frame. Share of the height, by pitch. */
+  const skyShift = (dirY: number) => (portraitNow() ? 0.13 : 0.19) * (1 - THREE.MathUtils.smoothstep(dirY, 0.34, 0.62));
+  const portraitNow = () => free.current.h > free.current.w * 1.15;
 
   /** Tangents of the half angles of the free area, as seen from the (shifted) optical centre. */
   const halfTans = () => {
@@ -74,7 +82,8 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   };
   /** Closest distance along dir at which every point lands inside the free area. */
   const fitPoints = (points: THREE.Vector3[], target: THREE.Vector3, dir: THREE.Vector3, margin = 0.9) => {
-    const { v, h } = halfTans();
+    const { v: v0, h } = halfTans();
+    const v = v0 * (1 - 2 * skyShift(dir.y) * (free.current.H / Math.max(1, free.current.h)));
     const fwd = dir.clone().negate();
     const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0));
     if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
@@ -107,12 +116,13 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     const target = new THREE.Vector3(overview.x, 0, overview.z);
     // look along the short side of the site when the free area is tall (phones), along the long side otherwise
     const wide = bounds.maxX - bounds.minX >= bounds.maxZ - bounds.minZ;
-    const portrait = free.current.h > free.current.w * 1.15;
-    // a low, cinematic angle that shows the horizon on wide screens; steeper on phones so the site fills the height
-    const up = portrait ? 0.95 : 0.46;
-    const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, 0.32)).normalize();
-    const d = fitPoints(corners, target, dir, portrait ? 0.88 : 0.94);
-    maxDistance.current = Math.max(d * 1.5, 160);
+    const portrait = portraitNow();
+    // a low, cinematic angle with the city and the bay behind the lots; steeper on phones, where the site has to fill the height and the bay closes the view
+    const up = portrait ? 0.56 : 0.33;
+    // the side the city frame opens to: over the lots toward downtown (see city/frame.ts), or along the site on a tall screen
+    const dir = (wide !== portrait ? new THREE.Vector3(0.32, up, 1) : new THREE.Vector3(1, up, wide ? 0.45 : -0.45)).normalize();
+    const d = fitPoints(corners, target, dir, portrait ? 0.9 : 0.96);
+    maxDistance.current = Math.max(d * 2.6, 420);
     return { target, pos: target.clone().addScaledVector(dir, d) };
   };
 
@@ -137,7 +147,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     return { target, pos: target.clone().addScaledVector(dir, fitPoints(corners, target, dir, 0.9)) };
   };
 
-  const roadLines = useMemo(() => roads.map((r) => ({ r, line: smoothLine(r.points, 2) })), [roads]);
+  const roadLines = useMemo(() => roads.map((r) => ({ r, line: lineOf(r) })), [roads]);
   /** Standing on the road: in front of the selected lot, or looking down the main street. */
   const streetGoal = (): Goal => {
     if (!roadLines.length) return lotGoal(true);
@@ -158,6 +168,17 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     return { target: new THREE.Vector3(b[0], heightAt(b[0], b[1]) + 2, b[1]), pos: new THREE.Vector3(a[0], heightAt(a[0], a[1]) + 4, a[1]) };
   };
 
+  /** Keeps a sweeping camera well above the hills it crosses. */
+  const clear = (k = 1) => { cam.position.y = Math.max(cam.position.y, heightAt(cam.position.x, cam.position.z) + 6 + 34 * k); };
+  /** An arc round the site from a point to a goal. */
+  const sweep = (start: THREE.Vector3, g: Goal, dur: number) => {
+    const from = new THREE.Spherical().setFromVector3(start.clone().sub(g.target)), to = new THREE.Spherical().setFromVector3(g.pos.clone().sub(g.target));
+    // turn the short way round
+    while (from.theta - to.theta > Math.PI) from.theta -= Math.PI * 2;
+    while (to.theta - from.theta > Math.PI) from.theta += Math.PI * 2;
+    intro.current = { from, to, target: g.target, t0: -1, dur };
+    invalidate();
+  };
   const fly = (g: Goal) => { goal.current = g; invalidate(); };
 
   // keep the free area and the optical centre current: panels open, close and resize without telling the canvas
@@ -190,6 +211,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       sph.phi = 1.4;
       sph.theta = Math.atan2(-sun.x, -sun.z) + 0.35; // camera on the far side of the site from the sun, looking toward it
       cam.position.setFromSpherical(sph).add(g.target);
+      clear();
     } else cam.position.copy(g.pos);
     controls.current.target.copy(g.target);
     controls.current.update();
@@ -203,13 +225,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     free.current = freeRect(gl.domElement);
     const g = focus ? lotGoal(false) : overviewGoal();
     if (reduced || focus) { fly(g); return; }
-    const from = new THREE.Spherical().setFromVector3(cam.position.clone().sub(g.target));
-    const to = new THREE.Spherical().setFromVector3(g.pos.clone().sub(g.target));
-    // turn the short way round
-    while (from.theta - to.theta > Math.PI) from.theta -= Math.PI * 2;
-    while (to.theta - from.theta > Math.PI) from.theta += Math.PI * 2;
-    intro.current = { from, to, target: g.target, t0: -1, dur: 3.4 };
-    invalidate();
+    sweep(cam.position, g, 5.2);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // selection changes: fly to the lot. Clearing the selection leaves the camera where the buyer put it.
@@ -227,6 +243,33 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     free.current = freeRect(gl.domElement);
     fly(view.preset === "overview" ? overviewGoal() : view.preset === "lot" ? lotGoal(true) : view.preset === "street" ? streetGoal() : planGoal());
   }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the drone tour. However it ends, the camera glides back to the overview.
+  const tour = useStore((s) => s.tour);
+  const lookAt = useRef(new THREE.Vector3());
+  const flight = useRef<{ path: Tour; t: number } | null>(null);
+  useEffect(() => {
+    const c = controls.current;
+    if (!tour || showroom || !started.current) { if (tour) useStore.getState().setTour(false); return; }
+    goal.current = null; intro.current = null;
+    if (useStore.getState().selectedId != null) useStore.getState().select(null);
+    const end = overviewGoal(), long = roadLines.length ? roadLines.reduce((a, b) => (b.line.length > a.line.length ? b : a)).line : [];
+    flight.current = { t: 0, path: makeTour(makeFrame(bounds), long, { eye: cam.position.clone(), look: c.target.clone() }, { eye: end.pos, look: end.target }, heightAt) };
+    lookAt.current.copy(c.target);
+    PROBE_VIEW.flight = flight.current;
+    c.enabled = false; // its limits keep the camera near the site
+    invalidate();
+    return () => {
+      const done = !flight.current;
+      flight.current = null;
+      c.enabled = true;
+      free.current = freeRect(gl.domElement);
+      const g = overviewGoal();
+      c.target.copy(g.target);
+      if (done || reduced) { cam.position.copy(g.pos); c.update(); invalidate(); return; }
+      sweep(cam.position, g, 2.6);
+    };
+  }, [tour]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // model viewer: park the site camera, orbit the model, and put everything back afterwards
   useEffect(() => {
@@ -326,24 +369,39 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   }, [gl, lots, showroom, overview, bounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useFrame((_, dt) => {
+    if (PROBE_VIEW.on) return;
     const c = controls.current;
     // ease the optical centre toward the middle of the free area
     const o = offset.current;
     const f = free.current;
-    if (o.x !== o.tx || o.y !== o.ty || cam.view?.fullWidth !== f.W || cam.view?.fullHeight !== f.H) {
+    const at = flight.current ? lookAt.current : c.target, aim = cam.position.y - at.y;
+    // the tour looks straight at things, so the shift fades out after the start and back in before the end
+    const steady = flight.current ? 1 - THREE.MathUtils.smoothstep(Math.min(flight.current.t, flight.current.path.length - flight.current.t), 0, 5) : 1;
+    const sky = showroom ? 0 : f.H * steady * skyShift(aim / Math.max(1, cam.position.distanceTo(at)));
+    if (o.x !== o.tx || o.y !== o.ty || Math.abs(sky - o.sky) > 0.2 || cam.view?.fullWidth !== f.W || cam.view?.fullHeight !== f.H) {
       const k = reduced || showroom || !started.current ? 1 : 1 - Math.pow(0.0015, Math.min(dt, 0.05));
       o.x += (o.tx - o.x) * k;
       o.y += (o.ty - o.y) * k;
       if (Math.abs(o.tx - o.x) < 0.3) o.x = o.tx;
       if (Math.abs(o.ty - o.y) < 0.3) o.y = o.ty;
-      if (f.W > 1 && f.H > 1) cam.setViewOffset(f.W, f.H, -o.x, -o.y, f.W, f.H);
+      o.sky = sky;
+      if (f.W > 1 && f.H > 1) cam.setViewOffset(f.W, f.H, -o.x, -(o.y + o.sky), f.W, f.H);
       if (o.x !== o.tx || o.y !== o.ty) invalidate();
     }
     if (showroom) { if (c.autoRotate) invalidate(); return; }
+    const fl = flight.current;
+    if (fl) {
+      fl.t += THREE.MathUtils.clamp(dt, 0, 1 / 8);
+      fl.path.at(fl.t, cam.position, lookAt.current);
+      cam.lookAt(lookAt.current);
+      if (fl.t >= fl.path.length) { flight.current = null; useStore.getState().setTour(false); }
+      invalidate();
+      return;
+    }
     const it = intro.current;
     if (it) {
       // time runs with the frames, capped per frame, so a hitch (a shader compiling) pauses the move instead of skipping it
-      it.t0 = it.t0 < 0 ? 0 : it.t0 + Math.min(dt, 1 / 30);
+      it.t0 = it.t0 < 0 ? 0 : it.t0 + THREE.MathUtils.clamp(dt, 0, 1 / 8);
       const t = Math.min(1, it.t0 / it.dur);
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in and out
       const sph = new THREE.Spherical(
@@ -354,6 +412,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       c.maxDistance = Math.max(maxDistance.current, sph.radius + 1);
       c.target.copy(it.target);
       cam.position.setFromSpherical(sph).add(it.target);
+      clear(1 - e);
       c.update();
       if (t >= 1) intro.current = null;
       invalidate();
@@ -375,7 +434,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
   const guarding = useRef(false);
   const guard = () => {
     const c = controls.current;
-    if (!c || guarding.current) return;
+    if (!c || guarding.current || PROBE_VIEW.on) return;
     guarding.current = true;
     if (!showroom) {
       const before = c.target.clone();

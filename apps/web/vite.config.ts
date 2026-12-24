@@ -7,5 +7,6 @@ export default defineConfig({
     // No manual chunks: three.js and React Three Fiber stay inside the lazily loaded map chunk,
     // so the landing page and the admin never download them.
   },
-  server: { port: 5173, proxy: { "/api": "http://localhost:4000", "/uploads": "http://localhost:4000" } },
+  // demo mode has no API to talk to: models and thumbnails come from public/
+  server: { port: 5173, proxy: process.env.VITE_DEMO === "true" ? undefined : { "/api": "http://localhost:4000", "/uploads": "http://localhost:4000" } },
 });

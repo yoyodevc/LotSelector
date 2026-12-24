@@ -9,6 +9,7 @@ import { formatPrice, type Lot, type Status } from "../api";
 import { useStore, lotMatches, fmtM } from "../store";
 import { centroid } from "./geo";
 import { NIGHT } from "./glow";
+import { withAtmosphere } from "./atmos";
 import { OVERLAY } from "./overlay";
 import { GrassField } from "./Grass";
 import type { Ground } from "./ground";
@@ -89,7 +90,8 @@ const STATE_GLSL = /* glsl */ `
 function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { value: number } }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms, { uNight: NIGHT });
+    withAtmosphere(s);
+    Object.assign(s.uniforms, uniforms);
     s.vertexShader = s.vertexShader
       .replace("#include <common>", `#include <common>
         attribute float aLot; attribute float aDist; attribute float aKind; attribute float aStatus;
@@ -120,8 +122,11 @@ function makeMaterial(uniforms: { uState: { value: THREE.Texture }; uStateH: { v
             float n = ln(vXZ * 0.35) * 0.5 + ln(vXZ * 1.7) * 0.3 + ln(vXZ * 6.0) * 0.2 * detail;
             float dryP = smoothstep(0.55, 0.85, ln(vXZ * 0.09 + 3.0));
             float stripe = 0.5 + 0.5 * sin((vXZ.x * 0.7 + vXZ.y * 0.7) * 1.6); // faint mowing stripes
-            vec3 lawn = mix(vec3(0.2, 0.36, 0.1), vec3(0.42, 0.42, 0.2), dryP * 0.5) * (0.8 + 0.34 * n) * (0.97 + 0.05 * stripe * detail);
-            base = mix(lawn, status * (0.8 + 0.2 * n), vStatus < 0.5 ? 0.3 : vStatus < 1.5 ? 0.42 : 0.5);
+            vec3 lawn = mix(vec3(0.092, 0.150, 0.040), vec3(0.165, 0.185, 0.070), dryP * 0.5) * (0.8 + 0.34 * n) * (0.97 + 0.05 * stripe * detail);
+            // open lots are washed all over in their colour; on taken ones the garden shows and the colour keeps to the edge
+            float inner = smoothstep(0.9, 1.5, vDist);
+            base = mix(lawn, status * (0.8 + 0.2 * n), vStatus < 0.5 ? 0.36 : mix(vStatus < 1.5 ? 0.62 : 0.55, 0.05, inner));
+            detail *= vStatus < 0.5 ? 1.0 : 1.0 - inner;
             if (vStatus > 0.5 && vStatus < 1.5) {
               // reserved: diagonal hatching
               float t = abs(fract((vXZ.x + vXZ.y) * 0.5) - 0.5) * 2.0;

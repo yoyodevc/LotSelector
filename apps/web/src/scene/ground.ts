@@ -1,7 +1,9 @@
 // The shape of the land: lots are graded to their elevation, the pad blends between them,
 // and low hills rise toward the edge of the site model.
-import type { Amenity, Lot, Road } from "../api";
-import { centroid, distToEdges, pointInPoly, polyRadius, smoothLine, type P } from "./geo";
+import type { Relief } from "./city/relief";
+import type { Amenity, Lot } from "../api";
+import { makeCoast, makeDensity, makeFrame } from "./city/frame";
+import { centroid, distToEdges, lineOf, pointInPoly, polyRadius, type P, type SceneRoad } from "./geo";
 
 export interface SiteBounds { minX: number; maxX: number; minZ: number; maxZ: number }
 
@@ -34,11 +36,10 @@ export function fbm(x: number, z: number, oct = 5) {
   return sum / norm;
 }
 
-export const MARGIN = 38; // the land extends this far beyond the lots
+export const MARGIN = 38; // the graded land extends this far beyond the lots
 const FLAT = 12; // graded pad around the lots
-const RELIEF = 5; // scale of the knolls right around the site, in meters
-export const BASE_Y = -3.2; // lowest the ground goes
-const FAR_START = 60; // where the surrounding country starts to roll
+const PLAIN = 11; // the city lies this far below the lowest lot
+export const SEA_DROP = 15.5; // and the sea this far
 
 /**
  * Finished ground level from the lots' elevation field: each lot is flat at its own elevation and the
@@ -77,10 +78,10 @@ function makeGrade(lots: Lot[], b: SiteBounds) {
  * Returns, per 1 m cell, the road level and how strongly it overrides the land (1 under the road and paths,
  * easing to 0 over a short embankment), so no slope of land can rise through the asphalt.
  */
-function makeRoadBed(roads: Road[], lots: Lot[], grade: (x: number, z: number) => number, b: SiteBounds) {
+function makeRoadBed(roads: SceneRoad[], lots: Lot[], grade: (x: number, z: number) => number, b: SiteBounds) {
   if (!roads.length) return null;
   const BANK = 7; // width of the slope from the road edge back to the natural grade
-  const pad = MARGIN + 6, x0 = Math.floor(b.minX - pad), z0 = Math.floor(b.minZ - pad);
+  const pad = 150, x0 = Math.floor(b.minX - pad), z0 = Math.floor(b.minZ - pad);
   const W = Math.ceil(b.maxX + pad) - x0 + 1, H = Math.ceil(b.maxZ + pad) - z0 + 1;
   const level = new Float32Array(W * H), weight = new Float32Array(W * H), best = new Float32Array(W * H).fill(1e9);
   // the bank never reaches under a lot: a lot keeps its own pad level
@@ -91,12 +92,12 @@ function makeRoadBed(roads: Road[], lots: Lot[], grade: (x: number, z: number) =
       if (x >= x0 && z >= z0 && x < x0 + W && z < z0 + H && pointInPoly(x, z, l.polygon)) onLot[(z - z0) * W + (x - x0)] = 1;
   }
   for (const r of roads) {
-    const line = smoothLine(r.points, 1);
+    const line = lineOf(r);
     // grade along the centre line, smoothed so the road has no bumps
     const raw = line.map((p) => grade(p[0], p[1]));
     const ys = raw.map((_, i) => {
       let s = 0, n = 0;
-      for (let k = Math.max(0, i - 8); k <= Math.min(raw.length - 1, i + 8); k++) { s += raw[k]; n++; }
+      for (let k = Math.max(0, i - 10); k <= Math.min(raw.length - 1, i + 10); k++) { s += raw[k]; n++; }
       return s / n;
     });
     const flat = r.widthM / 2 + 3.4; // carriageway, kerb and footpath
@@ -131,8 +132,8 @@ function makeRoadBed(roads: Road[], lots: Lot[], grade: (x: number, z: number) =
 }
 
 /** Distance from a point to the nearest road surface edge (carriageway, kerb and footpath), negative on it. */
-export function makeRoadDistance(roads: Road[]) {
-  const lines = roads.map((r) => ({ r, line: smoothLine(r.points, 1.5) }));
+export function makeRoadDistance(roads: SceneRoad[]) {
+  const lines = roads.map((r) => ({ r, line: lineOf(r) }));
   return (x: number, z: number) => {
     let d = Infinity;
     for (const { r, line } of lines) {
@@ -157,54 +158,92 @@ function roomiestSpot(polygon: P[], roadDist: (x: number, z: number) => number) 
 }
 
 /** Where a park's pond goes and how big it is, or null when the park has no room for one. */
-export function pondOf(a: Amenity, roads: Road[]) {
+export function pondOf(a: Amenity, roads: SceneRoad[]) {
   if (a.type !== "park") return null;
   const spot = roomiestSpot(a.polygon as P[], makeRoadDistance(roads));
   return spot.r > 6 ? { cx: spot.x, cz: spot.z, r: Math.min(10, (spot.r - 3.5) * 0.85) } : null;
 }
 
-export function makeGround(lots: Lot[], b: SiteBounds, roads: Road[] = [], amenities: Amenity[] = []) {
+export function makeGround(lots: Lot[], b: SiteBounds, roads: SceneRoad[] = [], amenities: Amenity[] = [], relief: Relief | null = null) {
   const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
   const halfX = (b.maxX - b.minX) / 2 + MARGIN, halfZ = (b.maxZ - b.minZ) / 2 + MARGIN;
   const rect = { x0: b.minX - FLAT, x1: b.maxX + FLAT, z0: b.minZ - FLAT, z1: b.maxZ + FLAT };
-  const grade0 = makeGrade(lots, b);
-  const bed = makeRoadBed(roads, lots, grade0, b);
-  const graded = bed ? (x: number, z: number) => bed(x, z, grade0(x, z)) : grade0;
+  const grade = makeGrade(lots, b);
+  /** Distance outside the graded pad, 0 inside it. */
+  const outside = (x: number, z: number) => Math.hypot(Math.max(rect.x0 - x, 0, x - rect.x1), Math.max(rect.z0 - z, 0, z - rect.z1));
+  const low = Math.min(...lots.map((l) => l.elevation));
+  const sea = low - SEA_DROP, plain = low - PLAIN;
+  const frame = makeFrame(b), coast = makeCoast(frame), density = makeDensity(frame);
+  /**
+   * The land around the site: the subdivision stands on a hill above the city, streets fall away to the
+   * waterfront, forested hills close the view inland and mountains rise across the bay.
+   */
+  const country = (x: number, z: number) => {
+    const [u, v] = frame.toUV(x, z);
+    const r = Math.hypot(u, v), cd = coast(u, v);
+    const roll = fbm(x * 0.0052 - 5.3, z * 0.0052 + 2.9, 3) - 0.5, bump = fbm(x * 0.013 + 3.1, z * 0.013 - 7.7, 2) - 0.5;
+    const flat = 1 - density(u, v);
+    let y = plain + (roll * 17 + bump * 4) * (0.12 + 0.88 * flat) * smooth(40, 260, cd);
+    // inland (behind and to the right of the site) the suburbs climb toward the hills
+    const back = smooth(-140, -900, v) * smooth(-900, -100, u) + smooth(frame.hu + 250, frame.hu + 1100, u) * (1 - smooth(frame.hv + 500, frame.hv + 1250, v) * 0.45);
+    y += 14 * smooth(0, 1, back);
+    const inland = Math.max(smooth(-hv0 - 420, -hv0 - 1300, v), smooth(frame.hu + 620, frame.hu + 1500, u));
+    const rise = cd > 0 ? Math.min(1, cd / 1500) : 0; // mountains climb from the shore over a kilometre or more, never as a wall
+    const hills = inland * smooth(0, 60, cd) * (0.25 + 0.75 * rise), across = r > 3200 ? rise * Math.min(1, Math.pow((r - 3200) / 3900, 0.8)) : 0;
+    if (relief) {
+      // real ridges and valleys (see city/relief.ts): foothills inland, the high range across the bay
+      if (hills || across) {
+        const e = relief(u, v);
+        y += Math.max(hills * (10 + 700 * Math.max(0, e - 0.14) * smooth(650, 3600, r)), across * (30 + 1240 * Math.max(0, e - 0.05)));
+      }
+    } else if (hills || across) {
+      // the same, computed: sharp crests only where the land is already high
+      const wx = x + (fbm(x * 0.0009 + 21, z * 0.0009, 2) - 0.5) * 420, wz = z + (fbm(x * 0.0009, z * 0.0009 + 33, 2) - 0.5) * 420;
+      const mass = smooth(0.22, 0.86, fbm(wx * 0.00055 + 8, wz * 0.00055 - 3, 3));
+      const spur = 1 - Math.abs(fbm(wx * 0.0016 - 4, wz * 0.0016 + 6, 3) * 2 - 1);
+      const ridge = mass * (0.62 + 0.38 * spur) + 0.05 * spur;
+      y += hills * (16 + 120 * ridge + 300 * smooth(1400, 4600, r) * ridge) + across * (60 + 640 * ridge);
+    }
+    const isle = Math.max(smooth(hv0 + 1000, hv0 + 1300, v), smooth(-frame.hu - 700, -frame.hu - 900, u)) * (1 - smooth(3000, 3300, r));
+    if (cd > 0 && isle > 0) y += isle * smooth(10, 130, cd) * (26 + 60 * roll + 22 * bump);
+    // the shore: beach and sea wall down to the water, then the sea bed
+    if (cd < 90) y = cd > 0 ? sea + 0.05 + (y - sea) * smooth(-4, 70, cd) : sea - Math.min(14, -cd * 0.16) - 0.05;
+    return y;
+  };
+  const hv0 = frame.hv;
+  const land = (x: number, z: number) => {
+    const d = outside(x, z);
+    if (d <= 0) return grade(x, z);
+    const far = country(x, z);
+    if (d > 420) return far;
+    // the hill the site stands on eases into the city around it
+    const g = grade(x, z);
+    const [, v] = frame.toUV(x, z);
+    const k = smooth(8, v > 0 ? 400 : 300, d);
+    const knoll = (fbm(x * 0.02 + 3.1, z * 0.02 - 7.7, 3) - 0.42) * 5 * smooth(6, 40, d) * (1 - smooth(60, 260, d));
+    return g + (far - g) * k + knoll;
+  };
+  const bed = makeRoadBed(roads, lots, land, b);
+  const cut = bed ? (x: number, z: number) => bed(x, z, land(x, z)) : land;
   // ponds lie in a level hollow, so the water meets its bank all the way round
-  const ponds = amenities.map((a) => pondOf(a, roads)).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ ...p, y: graded(p.cx, p.cz) }));
-  const grade = ponds.length
+  const ponds = amenities.map((a) => pondOf(a, roads)).filter((p): p is NonNullable<typeof p> => !!p).map((p) => ({ ...p, y: cut(p.cx, p.cz) }));
+  /** Finished ground level anywhere in the world. */
+  const heightAt = ponds.length
     ? (x: number, z: number) => {
-        let y = graded(x, z);
+        let y = cut(x, z);
         for (const p of ponds) {
           const d = Math.hypot((x - p.cx) / 1.15, (z - p.cz) / 0.85);
           if (d < p.r * 1.3 + 8) y += (p.y - y) * (1 - smooth(p.r * 1.3, p.r * 1.3 + 8, d));
         }
         return y;
       }
-    : graded;
-  /** Distance outside the graded pad, 0 inside it. */
-  const outside = (x: number, z: number) => Math.hypot(Math.max(rect.x0 - x, 0, x - rect.x1), Math.max(rect.z0 - z, 0, z - rect.z1));
-  const heightAt = (x: number, z: number) => {
-    const d = outside(x, z);
-    const g = grade(x, z);
-    if (d <= 0) return g;
-    const base = fbm(x * 0.012 + 3.1, z * 0.012 - 7.7, 4);
-    const detail = fbm(x * 0.06, z * 0.06, 2) * 0.12;
-    // knolls start right past the graded pad, so the site reads as cut into real land
-    const near = smooth(0, MARGIN + 10, d) * (RELIEF * 0.4 + RELIEF * 3.2 * Math.pow(base, 1.6) + RELIEF * detail);
-    if (d < FAR_START) return g + near;
-    // past the site the land keeps going: rolling hills, then a range of mountains that closes the horizon
-    const roll = fbm(x * 0.0045 - 5.3, z * 0.0045 + 2.9, 5);
-    const ridge = 1 - Math.abs(fbm(x * 0.0018 + 8, z * 0.0018 - 3, 5) * 2 - 1);
-    const far = smooth(FAR_START, FAR_START + 220, d) * 48 * Math.pow(roll, 1.5) + smooth(300, 1100, d) * 260 * Math.pow(ridge, 2.2);
-    return g + near + far;
-  };
+    : cut;
   /** True on the land, false past the rounded edge of the site model. */
   const inside = (x: number, z: number, inset = 0) => {
     const u = Math.abs(x - cx) / (halfX - inset), v = Math.abs(z - cz) / (halfZ - inset);
     return Math.pow(u, CORNER) + Math.pow(v, CORNER) < 1;
   };
-  return { cx, cz, halfX, halfZ, rect, heightAt, outside, inside };
+  return { cx, cz, halfX, halfZ, rect, heightAt, outside, inside, sea, plain, frame, coast, density };
 }
 /** Exponent of the superellipse that outlines the land: higher is squarer. */
 export const CORNER = 5;

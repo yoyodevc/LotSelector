@@ -1,19 +1,32 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from "react";
+import { setShading, TIME } from "./atmos";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, events as pointerEvents, useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
 import * as THREE from "three";
 import type { Project, HouseModel as HM } from "../api";
 import { useStore, type Tier } from "../store";
 import { Lots, LIFT } from "./Lots";
 import { CameraRig } from "./CameraRig";
 import { BuiltHouses, HouseLoading, HouseMeshes, SelectedHouse, builtModelFor, effectiveModel, pickBoxOf, planHouse, useHouseAssets } from "./HouseViews";
-import { Terrain, SiteRoads } from "./Terrain";
+import { SiteRoads, siteTrees } from "./Terrain";
+import { joinRoads } from "./city/streets";
+import { makeFrame } from "./city/frame";
+import { planCity } from "./city/plan";
+import { Land, makeSurface, makeTurfTexture } from "./city/Land";
+import { Mountains } from "./city/Mountains";
+import { loadRelief, makeFarField, reliefUniforms, type Relief } from "./city/relief";
+import { Buildings } from "./city/Buildings";
+import { Homes } from "./city/Homes";
+import { Sea } from "./city/Sea";
+import { Trees } from "./city/Trees";
+import { Traffic } from "./city/Traffic";
+import { GardenViews, planEntrances, planGardens } from "./city/Gardens";
+import { maskTexture } from "./city/landmap";
 import { Streets, streetTreeSpots, streetLampSpots } from "./Streets";
 import { StreetLamps } from "./Lamps";
 import { centroid, makeBuiltMask, polyRadius } from "./geo";
 import { makeGround } from "./ground";
 import { DaylightRig, ShadowKeeper, daylightAt } from "./Daylight";
-import { initialTier, makeGovernor, tierSettings } from "./quality";
+import { firstGuess, firstSharp, makeGovernor, opening, rememberDetail, sharpFor, tierSettings, timeFrame, type Detail } from "./quality";
 import { PerfProbe, PROBE } from "./PerfProbe";
 import { setNight } from "./glow";
 import { OVERLAY } from "./overlay";
@@ -46,14 +59,51 @@ function SizeSync() {
   return null;
 }
 
-/** Steps the quality tier down when frames are slow, and up when there is clear headroom. */
-function Governor() {
-  const tick = useMemo(() => makeGovernor((dir) => {
+/** Set by whatever keeps the scene moving: how long it waits on purpose between two pictures, or null when nothing moves. */
+const PACE = { wait: null as number | null };
+/** How much smaller than normal the picture is drawn while it moves, when even the lowest tier is too slow. */
+const SCALES = [1, 0.82, 0.66, 0.55];
+
+/** The sharpness in use: measured, or the careful first guess. */
+const sharpNow = (detail: Detail) => useStore.getState().sharp || firstSharp(detail);
+
+/**
+ * Keeps the map fluid. When frames come slowly it first times a real one, because the screen itself may be running at
+ * half speed to save power. A phone that is truly too slow gives up extra sharpness, then steps down a quality tier, and
+ * when there is no tier left draws a smaller picture while things move and one full, sharp one as soon as they stop.
+ */
+function Governor({ detail }: { detail: Detail }) {
+  const { gl, setDpr, invalidate } = useThree();
+  const step = useRef(0), sharp = useRef(true), rest = useRef<ReturnType<typeof setTimeout>>(), last = useRef(0), timing = useRef<(() => void) | null>(null);
+  const full = () => tierSettings(useStore.getState().tier, detail, sharpNow(detail)).dpr;
+  const gov = useMemo(() => makeGovernor((dir) => {
     const s = useStore.getState();
-    const next = Math.min(2, Math.max(0, s.tier + dir)) as Tier;
-    if (next !== s.tier) s.setTier(next);
-  }), []);
-  useFrame(() => tick(performance.now()));
+    if (dir > 0) { if (s.tier < detail) s.setTier((s.tier + 1) as Tier); return; }
+    if (timing.current) return;
+    timing.current = timeFrame(gl, (ms) => {
+      timing.current = null;
+      const now = useStore.getState(), cap = sharpNow(detail), base = firstSharp(detail);
+      if (ms < 17) return gov.calm();
+      if (cap > base + 0.05) { gov.stepped(); useStore.setState({ sharp: Math.max(base, Math.min(cap * 0.85, sharpFor(cap, ms))) }); return; }
+      if (ms < 24) return gov.calm(); // thirty steady pictures a second
+      gov.stepped();
+      if (now.tier > 0) return now.setTier((now.tier - 1) as Tier);
+      step.current = Math.min(SCALES.length - 1, step.current + 1);
+      // still slow with everything switched off: next time, build the small city from the start
+      if (step.current > 1 && detail > 0) rememberDetail(0);
+    });
+  }, () => PACE.wait != null), [detail, gl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => timing.current?.(), []);
+  useEffect(() => () => clearTimeout(rest.current), []);
+  useFrame(() => {
+    const now = performance.now(), gap = now - last.current;
+    last.current = now;
+    gov.tick(now - (PACE.wait ?? 0));
+    if (!step.current) return;
+    if (sharp.current && gap < 260) { sharp.current = false; setDpr(full() * SCALES[step.current]); }
+    clearTimeout(rest.current);
+    if (!sharp.current) rest.current = setTimeout(() => { sharp.current = true; last.current = 0; setDpr(full()); invalidate(); }, 420);
+  });
   return null;
 }
 
@@ -76,21 +126,62 @@ function HourTween() {
   return null;
 }
 
-/** Tells the page when the site has actually been drawn, so the loading screen can lift. */
-function ReadySignal({ when }: { when: boolean }) {
-  const frames = useRef(0);
+/** After this long without a touch the city holds still, to spare the battery. */
+const REST_AFTER = matchMedia("(pointer: coarse)").matches ? 40e3 : 240e3;
+
+/** Lets time pass in the city: cars, boats, water, clouds and leaves move. Off with reduced motion, on the lightest tier and in test runs. */
+function Life({ fps }: { fps: number }) {
   const invalidate = useThree((s) => s.invalidate);
-  useFrame(() => {
-    if (!when || useStore.getState().sceneReady) return;
-    if (++frames.current >= 3) useStore.getState().setSceneReady(true);
-    else invalidate();
+  const touched = useRef(0), timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => {
+    if (!fps) return;
+    const wake = () => { const asleep = PACE.wait == null; touched.current = performance.now(); if (asleep) { PACE.wait = 0; invalidate(); } };
+    const names = ["pointerdown", "pointermove", "wheel", "keydown", "touchstart"];
+    wake();
+    names.forEach((n) => window.addEventListener(n, wake, { passive: true }));
+    return () => { PACE.wait = null; clearTimeout(timer.current); names.forEach((n) => window.removeEventListener(n, wake)); };
+  }, [fps, invalidate]);
+  useFrame((_, dt) => {
+    if (!fps || PACE.wait == null) return;
+    TIME.value += Math.min(dt, 0.1);
+    clearTimeout(timer.current);
+    if (performance.now() - touched.current > REST_AFTER) { PACE.wait = null; return; }
+    // the camera asks for its own frames; this only keeps the traffic going in between
+    PACE.wait = fps >= 60 ? 0 : 1000 / fps - 17;
+    if (PACE.wait) timer.current = setTimeout(invalidate, PACE.wait); else invalidate();
   });
+  return null;
+}
+const REDUCED = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Tells the page when the site has actually been drawn, so the loading screen can lift. Behind that screen the device
+ * draws a few timed frames: if they crawl, the small city is built instead; if they fly, the picture is made sharper.
+ */
+function ReadySignal({ when, detail }: { when: boolean; detail: Detail }) {
+  const frames = useRef(0), timing = useRef<(() => void) | null>(null), settled = useRef(TIER_FORCED);
+  const { invalidate, gl } = useThree();
+  useFrame(() => {
+    const s = useStore.getState();
+    if (!when || s.sceneReady) return;
+    const n = ++frames.current;
+    if (!settled.current && n === 2) timing.current = timeFrame(gl, (ms) => {
+      timing.current = null; settled.current = true; frames.current = 0;
+      if (detail > 0 && ms > 110) { rememberDetail(0); s.setTier(0); s.setDetail(0); return; }
+      if (detail < 2) useStore.setState({ sharp: Math.max(firstSharp(detail), sharpFor(firstSharp(detail), ms)) });
+      invalidate();
+    });
+    if (!settled.current || n < 3) return invalidate();
+    s.setSceneReady(true);
+    setTimeout(opening.done, 4000);
+  });
+  useEffect(() => () => timing.current?.(), []);
   useEffect(() => { if (when) invalidate(); }, [when, invalidate]);
   useEffect(() => () => useStore.getState().setSceneReady(false), []);
   return null;
 }
 
-function Scene({ project, models }: { project: Project; models: HM[] }) {
+function Scene({ project, models, detail, relief }: { project: Project; models: HM[]; detail: Detail; relief: Relief | null }) {
   const lots = useMemo(() => project.blocks.flatMap((b) => b.lots).filter((l) => l.polygon?.length >= 3), [project]);
   const selectedId = useStore((s) => s.selectedId);
   const preview = useStore((s) => s.preview);
@@ -99,8 +190,10 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   const hour = useStore((s) => s.hour);
   const tier = useStore((s) => s.tier);
   const ready = useStore((s) => s.sceneReady);
-  const q = tierSettings(tier);
+  const q = tierSettings(tier, detail);
 
+  const redraw = useRef(() => {});
+  redraw.current = useThree((st) => st.invalidate);
   const { overview, bounds } = useMemo(() => {
     const pts = lots.flatMap((l) => l.polygon);
     const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
@@ -110,10 +203,23 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   }, [lots]);
   const r = overview.radius;
 
-  const ground = useMemo(() => makeGround(lots, bounds, project.roads ?? [], project.amenities ?? []), [lots, bounds, project]);
-  const built = useMemo(() => makeBuiltMask(project), [project]);
-  const streetTrees = useMemo(() => streetTreeSpots(project.roads ?? []), [project]);
-  const lamps = useMemo(() => streetLampSpots(project.roads ?? [], streetTrees), [project, streetTrees]);
+  // the project's own roads, carried on to the city streets around the site
+  const roads = useMemo(() => joinRoads(project.roads ?? [], makeFrame(bounds)), [project, bounds]);
+  const ground = useMemo(() => makeGround(lots, bounds, roads, project.amenities ?? [], relief), [lots, bounds, roads, project, relief]);
+  const built = useMemo(() => makeBuiltMask({ ...project, roads }), [project, roads]);
+  const city = useMemo(() => planCity(ground, roads, project.amenities ?? [], detail), [ground, roads, project, detail]);
+  const mask = useMemo(() => maskTexture(ground, city.rect, detail < 2 ? 256 : 384, city.woods), [ground, city, detail]);
+  useEffect(() => () => mask.dispose(), [mask]);
+  const surface = useMemo(() => makeSurface(ground, detail), [ground, detail]);
+  const turf = useMemo(() => makeTurfTexture(detail < 2 ? 256 : 512), [detail]);
+  useEffect(() => () => turf.dispose(), [turf]);
+  const far = useMemo(() => {
+    const field = makeFarField(ground, [160, 224, 448][detail]);
+    return { field, center: [ground.cx, ground.cz] as [number, number], ...reliefUniforms(field, ground.frame, detail < 2, () => redraw.current()) };
+  }, [ground, detail]);
+  useEffect(() => () => far.dispose(), [far]);
+  const streetTrees = useMemo(() => streetTreeSpots(roads), [roads]);
+  const lamps = useMemo(() => streetLampSpots(roads, streetTrees), [roads, streetTrees]);
   const hasRoads = !!project.roads?.length;
   const grassProps = useMemo(() => ({ ground, built, size: q.grass }), [ground, built, q.grass]);
   const light = useMemo(() => daylightAt(hour), [hour]);
@@ -121,6 +227,7 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
   const scene = useThree((st) => st.scene);
   useEffect(() => { scene.add(OVERLAY); return () => { scene.remove(OVERLAY); }; }, [scene]);
   useEffect(() => { setNight(light.night); invalidate(); }, [light.night, invalidate]);
+  useEffect(() => { far.field.light(light.dir); invalidate(); }, [far, light, invalidate]);
 
   const selected = lots.find((l) => l.id === selectedId) ?? null;
   const focus = useMemo(() => {
@@ -159,6 +266,19 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
     [builtPlans, selectedPlan, showHouses],
   );
 
+  // gardens of the lots that already have a house: worked out for all of them, so selecting one rebuilds nothing
+  const gardens = useMemo(
+    () => planGardens(lots.flatMap((l) => { const a = asset(builtModels.get(l.id)?.glbUrl); return a ? [planHouse(l, a)] : []; }), city.field, surface.at),
+    [lots, builtModels, assetsReady, city, surface], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const entrances = useMemo(() => planEntrances(roads, surface.at), [roads, surface]);
+  // models close to the lots, one picture each further out
+  const trees = useMemo(() => {
+    const all = [...siteTrees(ground, built, streetTrees, detail), ...city.trees, ...(showHouses ? gardens.trees : [])];
+    return { near: all.filter((t) => t.near), far: all.filter((t) => !t.near) };
+  }, [ground, built, streetTrees, city, gardens, showHouses, detail]);
+  const parked = useMemo(() => [...city.parked, ...(showHouses ? gardens.cars : [])], [city, gardens, showHouses]);
+
   const modalAsset = asset(modalModel?.glbUrl);
   const showroom = useMemo(
     () => (modalAsset ? { x: overview.x, y: modalAsset.size.y * 0.45, z: overview.z, radius: modalAsset.size.length() / 2 } : null),
@@ -167,20 +287,21 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
 
   return (
     <>
-      <fog attach="fog" args={[light.horizon, r * 3, r * 12]} />
-      <DaylightRig light={light} center={overview} radius={r} shadows={q.shadows} shadowMap={q.shadowMap} clouds={q.clouds} />
-      {/* image-based light built locally from soft panels; no HDR file is downloaded */}
-      <Environment resolution={64} frames={1}>
-        <Lightformer intensity={1.4} color="#ffffff" position={[0, 6, -8]} scale={[18, 6, 1]} />
-        <Lightformer intensity={0.7} color="#e8f0ff" position={[-9, 3, 4]} rotation-y={Math.PI / 2} scale={[14, 5, 1]} />
-        <Lightformer intensity={0.5} color="#fff1dc" position={[9, 2, 4]} rotation-y={-Math.PI / 2} scale={[14, 4, 1]} />
-        <Lightformer intensity={0.35} color="#9fb08a" position={[0, -6, 0]} rotation-x={Math.PI / 2} scale={[30, 30, 1]} />
-      </Environment>
+      {/* switches the haze in atmos.ts on; its colour and density come from there */}
+      <fog attach="fog" args={["#cfdfe9", 100, 9000]} />
+      <DaylightRig light={light} center={overview} radius={r} cityRadius={r + 900} sea={ground.sea} shadows={q.shadows} shadowMap={q.shadowMap} farMap={q.farMap} clouds={q.clouds} cloudShade={tier > 0} lite={detail === 0} />
 
       <group visible={!showroom}>
-        <Terrain ground={ground} built={built} streetTrees={streetTrees} detail={tier === 0 ? 56 : 96} trees={q.trees} />
-        {hasRoads ? <Streets roads={project.roads!} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
+        <Land ground={ground} plan={city} mask={mask} surface={surface} turf={turf} relief={far.uniforms} />
+        <Mountains field={far.field} center={far.center} uniforms={far.uniforms} noise={turf} detail={detail} />
+        <Buildings masses={city.masses} slabs={city.slabs} beacons={city.beacons} />
+        <Sea ground={ground} plan={city} mask={mask} mirror={q.mirror} light={detail < 2} />
+        <Traffic plan={city} parked={parked} roads={roads} heightAt={surface.at} sea={ground.sea} count={q.cars} />
+        <Homes spots={city.houses} heightAt={surface.at} />
+        <Trees near={trees.near} far={trees.far} light={detail < 2} share={q.trees} />
+        {hasRoads ? <Streets roads={roads} amenities={project.amenities ?? []} heightAt={ground.heightAt} /> : <SiteRoads blocks={project.blocks} />}
         {hasRoads && <StreetLamps spots={lamps} heightAt={ground.heightAt} night={light.night} />}
+        <GardenViews gardens={gardens} entrances={entrances} name={project.name} night={light.night} visible={showHouses} />
         <Lots lots={lots} pickBoxes={pickBoxes} grass={grassProps} />
         <BuiltHouses plans={builtPlans} visible={showHouses} />
         {selectedPlan && <SelectedHouse key={`${selectedPlan.lot.id}-${selectedPlan.asset.url}`} plan={selectedPlan} animate={animateIn} />}
@@ -196,36 +317,42 @@ function Scene({ project, models }: { project: Project; models: HM[] }) {
         </group>
       )}
 
-      <CameraRig focus={focus} overview={overview} bounds={bounds} lots={lots} roads={project.roads ?? []} heightAt={ground.heightAt} showroom={showroom} ready={ready} />
-      <ShadowKeeper watch={[builtPlans, selectedPlan, showroom, light, q.shadows, q.shadowMap, showHouses, q.trees]} />
+      <CameraRig focus={focus} overview={overview} bounds={bounds} lots={lots} roads={roads} heightAt={ground.heightAt} showroom={showroom} ready={ready} />
+      <ShadowKeeper watch={[builtPlans, selectedPlan, showroom, light, q.shadows, q.shadowMap, showHouses, q.trees, gardens]} />
       <SizeSync />
-      {!TIER_FORCED && <Governor />}
-      <ReadySignal when={assetsReady} />
+      {!TIER_FORCED && <Governor detail={detail} />}
+      <ReadySignal when={assetsReady} detail={detail} />
       <HourTween />
+      <Life fps={ready && !REDUCED && !PROBE && !showroom ? q.life : 0} />
       {q.effects && <Suspense fallback={null}><Effects night={light.night} /></Suspense>}
       {PROBE && <PerfProbe />}
     </>
   );
 }
 
-export function SiteScene({ project, models, onFail }: { project: Project; models: HM[]; onFail?: () => void }) {
-  const tier = useStore((s) => s.tier);
-  const first = useMemo(() => {
-    const t = initialTier();
-    useStore.getState().setTier(t);
-    return t;
-  }, []);
-  const lost = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(lost.current), []);
+/** The map. When a device turns out to be too weak for it, the whole scene is made again in its small version. */
+export function SiteScene(props: { project: Project; models: HM[]; onFail?: () => void }) {
+  useMemo(() => { const g = firstGuess(); useStore.setState({ detail: g.detail, tier: g.tier }); }, []);
+  const detail = useStore((s) => s.detail);
+  return <Stage key={detail} {...props} detail={detail} />;
+}
+
+function Stage({ project, models, onFail, detail }: { project: Project; models: HM[]; onFail?: () => void; detail: Detail }) {
+  const tier = useStore((s) => s.tier), sharp = useStore((s) => s.sharp) || firstSharp(detail);
+  const first = useMemo(() => { setShading(detail); opening.start(); return tier; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const [relief, setRelief] = useState<Relief | null>();
+  useEffect(() => { let on = true; loadRelief().then((r) => on && setRelief(() => r)); return () => { on = false; }; }, []);
+  const lost = useRef<ReturnType<typeof setTimeout>>(), gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; clearTimeout(lost.current); opening.done(); }; }, []);
 
   return (
     <Canvas
       frameloop="demand"
       shadows="soft"
-      dpr={tierSettings(tier).dpr}
+      dpr={tierSettings(tier, detail, sharp).dpr}
       resize={{ scroll: false, debounce: 0 }}
-      camera={{ fov: 42, near: 3, far: 9000 }}
-      gl={{ antialias: first < 2, toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.05, powerPreference: "high-performance" }}
+      camera={{ fov: 42, near: 2, far: 14000 }}
+      gl={{ antialias: first < 2 && (detail > 0 || (window.devicePixelRatio || 1) < 2), toneMapping: THREE.CustomToneMapping, toneMappingExposure: 1, powerPreference: "high-performance" }}
       // Pointer position is read from the canvas box at the moment of the event, never from a cached size,
       // so taps land on the right lot straight after a rotation or a browser bar sliding away.
       events={(store) => ({
@@ -239,16 +366,21 @@ export function SiteScene({ project, models, onFail }: { project: Project; model
       onPointerMissed={() => { if (useStore.getState().modalModelId == null) useStore.getState().select(null); }}
       onCreated={({ gl, invalidate }) => {
         const canvas = gl.domElement;
-        // a lost WebGL context (memory pressure, GPU reset) is restored by three; if it does not come back, show the list
+        // A lost WebGL context (memory pressure, GPU reset) is restored by three. If that does not happen the device
+        // could not carry the scene: build the small one, and if that was already the small one, show the list.
         canvas.addEventListener("webglcontextlost", (e) => {
           e.preventDefault();
+          if (gone.current) return; // the canvas of a scene that was put away
           useStore.getState().setNotice("The 3D view was interrupted. Restoring it…");
+          rememberDetail(0);
           clearTimeout(lost.current);
           lost.current = setTimeout(() => {
-            useStore.getState().setNotice("The 3D view stopped working on this device, so lots are shown as a list. Reload the page to try the map again.");
-            useStore.getState().setMode("list");
+            const s = useStore.getState();
+            if (detail > 0) { s.setNotice(""); s.setTier(0); s.setDetail(0); return; }
+            s.setNotice("The 3D view stopped working on this device, so lots are shown as a list. Reload the page to try the map again.");
+            s.setMode("list");
             onFail?.();
-          }, 5000);
+          }, detail > 0 ? 1500 : 5000);
         });
         canvas.addEventListener("webglcontextrestored", () => {
           clearTimeout(lost.current);
@@ -258,7 +390,7 @@ export function SiteScene({ project, models, onFail }: { project: Project; model
         });
       }}
     >
-      <Scene project={project} models={models} />
+      {relief !== undefined && <Scene project={project} models={models} detail={detail} relief={relief} />}
     </Canvas>
   );
 }
