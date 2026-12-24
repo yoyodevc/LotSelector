@@ -29,12 +29,12 @@ export function daylightAt(hour: number) {
   if (dir.y < LOW) { const h = Math.hypot(dir.x, dir.z) || 1, k = Math.sqrt(1 - LOW * LOW) / h; dir.set(dir.x * k, LOW, dir.z * k); }
   return {
     golden, night, dir, sunDir, alt,
-    lightI: night > 0.5 ? 1.7 : 0.7 + 4.1 * g + 0.5 * d,
+    lightI: night > 0.5 ? 1.7 : 0.7 + 4.9 * g - 0.3 * d,
     lightColor: night > 0.5 ? C("#a9bcff") : tri("#ff9a52", "#ffc48c", "#fff1dc", g, d),
     hemiSky: tri("#6f86c8", "#a6b8da", "#c4d9f4", g, d),
     hemiGround: tri("#4a4238", "#6a5f4c", "#7a7a62", g, d),
-    hemiI: 0.30 - 0.06 * d + 0.75 * night + 0.42 * golden,
-    envI: 0.62 - 0.08 * d + 0.9 * night + 0.22 * golden,
+    hemiI: 0.30 - 0.06 * d + 0.75 * night + 0.52 * golden,
+    envI: 0.62 - 0.08 * d + 0.9 * night + 0.30 * golden,
     // the horizon is also the colour of the haze that swallows the far hills
     horizon: tri("#3c4a72", "#e6d5bd", "#c6d9e8", g, d),
     zenith: tri("#0e1838", "#4274b8", "#2a69b8", g, d),
@@ -208,7 +208,7 @@ export function DaylightRig({ light: s, center, radius, cityRadius, sea, shadows
   ATM.atmZenith.value.copy(s.zenith);
   ATM.atmSunDir.value.copy(s.sunDir);
   ATM.atmSunColor.value.copy(s.sunColor);
-  ATM.atmMood.value.set(s.golden, s.night, cloudShade ? 0.42 * (1 - s.night) : 0, ATM.atmMood.value.w);
+  ATM.atmMood.value.set(s.golden, s.night, cloudShade ? (0.42 - 0.24 * s.golden) * (1 - s.night) : 0, ATM.atmMood.value.w);
   ATM.atmFog.value.set(s.haze, 0.0026, sea, 0);
 
   const baker = useMemo(() => makeSkyBaker(gl, clouds, clouds >= 2048 ? 6 : 5), [gl, clouds]);

@@ -7,7 +7,7 @@ import { useStore } from "../store";
 export const PROBE = typeof location !== "undefined" && /[?&]probe\b/.test(location.search);
 
 /** Set while a screenshot script holds the camera: the camera rig then leaves it alone. */
-export const PROBE_VIEW = { on: false };
+export const PROBE_VIEW: { on: boolean; flight: { t: number } | null } = { on: false, flight: null };
 
 export interface LotSceneProbe {
   /** frames drawn since load */
@@ -29,6 +29,8 @@ export interface LotSceneProbe {
   /** stops the draw loop, for screenshots on machines without a graphics chip; step() then draws one frame */
   hold(): void;
   step(dt?: number): number;
+  /** jumps to a second of the running drone tour */
+  seek(t: number): void;
   store: typeof useStore;
   scene: THREE.Scene;
 }
@@ -51,6 +53,7 @@ export function PerfProbe() {
       peakCalls: 0,
       resetPeak: () => { p.peakCalls = 0; },
       memory: () => ({ geometries: gl.info.memory.geometries, textures: gl.info.memory.textures, programs: gl.info.programs?.length ?? 0 }),
+      seek: (t) => { if (PROBE_VIEW.flight) PROBE_VIEW.flight.t = t; },
       contexts: () => document.querySelectorAll("canvas").length,
       project: (x, y, z) => {
         const v = new THREE.Vector3(x, y, z).project(camera);

@@ -48,6 +48,7 @@ export function ViewControls() {
       <button className="quiet" title="From above, north up" aria-label="Plan view" onClick={() => requestView("top")}><Icon name="plan" /><span className="lbl">Plan</span></button>
       <button className="quiet" title="Close in on the selected lot" aria-label="Lot view" onClick={() => requestView("lot")} disabled={selectedId == null}><Icon name="focus" /><span className="lbl">Lot</span></button>
       <button className="quiet" title="Stand on the street" aria-label="Street view" onClick={() => requestView("street")}><Icon name="road" /><span className="lbl">Street</span></button>
+      <button className="quiet" title="Fly over the city and back" aria-label="Fly over the city" onClick={() => useStore.getState().setTour(true)}><Icon name="tour" /><span className="lbl">Tour</span></button>
       <span className="divider" />
       <button className="quiet" aria-expanded={open} aria-haspopup="true" aria-label="Display options" onClick={() => setOpen(!open)}><Icon name="layers" /><span className="lbl">Display</span></button>
       {open && (
@@ -111,6 +112,26 @@ export function SkyControl() {
           <Icon name={p.icon} /><span className="lbl">{p.label}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** While the drone flies, a tap anywhere or Escape brings the visitor back to the lots. */
+export function TourVeil() {
+  const tour = useStore((s) => s.tour);
+  const stop = useStore.getState().setTour;
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!tour) return;
+    ref.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") stop(false); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [tour, stop]);
+  if (!tour) return null;
+  return (
+    <div className="tourveil" onClick={() => stop(false)} onWheel={() => stop(false)}>
+      <button ref={ref} className="overlay"><Icon name="x" />Stop the tour</button>
     </div>
   );
 }

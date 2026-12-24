@@ -204,7 +204,7 @@ const LAND_COLOR = /* glsl */ `
       float c = d + half_, lane = half_ > 10.0 ? 4.0 : half_ > 5.5 ? 3.3 : max(half_, 1.0);
       float track = abs(abs(fract(c / lane) - 0.5) - 0.24);
       vec3 asphalt = vec3(0.074, 0.074, 0.076) * (0.78 + 0.34 * n2.g + 0.22 * n3.b) * (0.86 + 0.24 * n1.r * close) * (1.0 + 0.16 * (1.0 - smoothstep(0.04, 0.14, track)));
-      asphalt *= 1.0 - 0.28 * step(0.735, n2.g);
+      asphalt *= 1.0 - 0.22 * smoothstep(0.62, 0.76, n2.g);
       // the shade of the kerb along the gutter
       asphalt *= 0.72 + 0.28 * smoothstep(0.0, 0.7, -d);
       col = mix(col, asphalt, tar);
@@ -265,7 +265,7 @@ function makeLandMaterial(g: Ground, plan: CityPlan, mask: THREE.Texture, turf: 
     uSea: { value: g.sea }, ...relief,
   };
   const m = new THREE.MeshStandardMaterial({ roughness: 1 });
-  m.defines = { ...m.defines, RELIEF: 1 };
+  m.defines = { ...m.defines, RELIEF: 1, MATTE: 1 };
   m.onBeforeCompile = (s) => {
     withAtmosphere(s);
     Object.assign(s.uniforms, uniforms);

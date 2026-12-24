@@ -61,6 +61,8 @@ interface State {
   mode: "map" | "list";
   /** local hour at the site that the lighting shows */
   hour: number;
+  /** the drone tour is flying; the panels step aside for it */
+  tour: boolean;
   /** an hour the light is easing toward (the Day, Golden hour and Night buttons), or null */
   hourGoal: number | null;
   tier: Tier;
@@ -84,6 +86,7 @@ interface State {
   setMode: (m: "map" | "list") => void;
   setHour: (h: number) => void;
   goHour: (h: number) => void;
+  setTour: (b: boolean) => void;
   setTier: (t: Tier) => void;
   setDetail: (d: Tier) => void;
   setModelLoad: (url: string, l: ModelLoad) => void;
@@ -117,6 +120,7 @@ export const useStore = create<State>((set) => ({
   mode: "map",
   hour: initialHour(),
   hourGoal: null,
+  tour: false,
   tier: 1,
   detail: 1,
   modelLoads: {},
@@ -130,10 +134,11 @@ export const useStore = create<State>((set) => ({
   setFilters: (f) => set((s) => ({ filters: { ...s.filters, ...f } })),
   resetFilters: () => set({ filters: defaultFilters }),
   toggleLayer: (k) => set((s) => ({ layers: { ...s.layers, [k]: !s.layers[k] } })),
-  requestView: (preset) => set((s) => ({ view: { preset, n: s.view.n + 1 } })),
-  setMode: (mode) => set({ mode }),
+  requestView: (preset) => set((s) => ({ tour: false, view: { preset, n: s.view.n + 1 } })),
+  setMode: (mode) => set({ mode, tour: false }),
   setHour: (hour) => set({ hour, hourGoal: null }),
   goHour: (hourGoal) => set({ hourGoal }),
+  setTour: (tour) => set((s) => (s.tour === tour ? s : { tour })),
   setTier: (tier) => set({ tier }),
   setDetail: (detail) => set({ detail }),
   setModelLoad: (url, l) => set((s) => ({ modelLoads: { ...s.modelLoads, [url]: l } })),

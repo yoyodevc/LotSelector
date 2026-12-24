@@ -1,4 +1,4 @@
-import { setLite, TIME } from "./atmos";
+import { setShading, TIME } from "./atmos";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, events as pointerEvents, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
@@ -327,7 +327,7 @@ export function SiteScene(props: { project: Project; models: HM[]; onFail?: () =
 
 function Stage({ project, models, onFail, detail }: { project: Project; models: HM[]; onFail?: () => void; detail: Detail }) {
   const tier = useStore((s) => s.tier);
-  const first = useMemo(() => { setLite(detail === 0); opening.start(); return tier; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const first = useMemo(() => { setShading(detail); opening.start(); return tier; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [relief, setRelief] = useState<Relief | null>();
   useEffect(() => { let on = true; loadRelief().then((r) => on && setRelief(() => r)); return () => { on = false; }; }, []);
   const lost = useRef<ReturnType<typeof setTimeout>>(), gone = useRef(false);

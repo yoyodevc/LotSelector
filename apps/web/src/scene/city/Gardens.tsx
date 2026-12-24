@@ -104,7 +104,7 @@ export function planEntrances(roads: SceneRoad[], landAt: H): Entrance[] {
 
 const leafy = () => {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.95 });
-  m.defines = { ...m.defines, LEAVES: 1 };
+  m.defines = { ...m.defines, LEAVES: 1, MATTE: 1 };
   m.onBeforeCompile = (s) => {
     withAtmosphere(s);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vHedge; varying vec3 vHn;")

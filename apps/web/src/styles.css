@@ -466,3 +466,9 @@ html.showroom .streetname, html.showroom .placename, html.showroom .dim, html.sh
   .skyctl button { padding: 8px; }
   .drawer ~ .skyctl { display: none; }
 }
+
+/* the drone tour: panels step aside, a tap anywhere ends it */
+.app > .overlay, .app > .drawer, .app > .find { transition: opacity .35s; }
+.touring > .overlay, .touring > .drawer, .touring > .find { opacity: 0; pointer-events: none; }
+.tourveil { position: absolute; inset: 0; z-index: 6; cursor: pointer; }
+.tourveil .overlay { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom, 0px)); display: flex; align-items: center; gap: 8px; padding: 9px 16px; font-size: 13px; }

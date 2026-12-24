@@ -17,7 +17,7 @@ const LEAF_LIGHT = /* glsl */ `
 
 function leafMaterial(map: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ map, vertexColors: true, roughness: 0.82, side: THREE.DoubleSide, alphaTest: 0.42 });
-  m.defines = { ...m.defines, LEAVES: 1 };
+  m.defines = { ...m.defines, LEAVES: 1, MATTE: 1 };
   m.onBeforeCompile = (s) => {
     withAtmosphere(s);
     s.vertexShader = s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
@@ -92,7 +92,7 @@ const CARD_UV = /* glsl */ `vec2 cuv = (vPick.xy + clamp(vCard, 0.012, 0.988)) /
 
 function cardMaterials(atlas: THREE.Texture) {
   const m = new THREE.MeshStandardMaterial({ roughness: 0.9 });
-  m.defines = { ...m.defines, LEAVES: 1 };
+  m.defines = { ...m.defines, LEAVES: 1, MATTE: 1 };
   m.onBeforeCompile = (s) => {
     withAtmosphere(s);
     s.uniforms.tTrees = { value: atlas };

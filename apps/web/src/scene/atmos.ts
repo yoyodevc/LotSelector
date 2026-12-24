@@ -48,10 +48,11 @@ vec3 atmSky(vec3 d) {
 const C = THREE.ShaderChunk as Record<string, string>;
 const common = C.common;
 /**
- * The light version of every shader, for weak phones: no reflections or highlights, haze from a few multiplications,
- * noise read from a small picture. Call it before the scene is made; a new canvas compiles everything afresh.
+ * How much work a shader does per pixel. 0, for weak phones: no reflections or highlights, haze from a few
+ * multiplications. 1, for phones: shadows from four samples. 2: everything. Call it before the scene is made; a new
+ * canvas compiles everything afresh. A material that defines MATTE never pays for reflections: land, leaves, hedges.
  */
-export const setLite = (on: boolean) => { C.common = (on ? "#define LITE\n" : "") + common; };
+export const setShading = (level: number) => { C.common = (level === 0 ? "#define LITE\n" : "") + (level < 2 ? "#define FEW_TAPS\n" : "") + common; };
 C.fog_pars_vertex = `#ifdef USE_FOG\n varying vec3 vFogVec;\n#endif`;
 C.fog_vertex = `#ifdef USE_FOG\n vFogVec = transpose(mat3(viewMatrix)) * mvPosition.xyz;\n#endif`;
 C.fog_pars_fragment = /* glsl */ `
@@ -157,7 +158,14 @@ C.lights_fragment_begin = C.lights_fragment_begin.slice(0, dirStart) + /* glsl *
 
 ` + C.lights_fragment_begin.slice(dirEnd);
 
-// the light version leaves highlights and mirror images out of the lighting altogether
+// matte things and the light version leave highlights and mirror images out of the lighting altogether
 C.lights_physical_pars_fragment = C.lights_physical_pars_fragment
-  .replace("reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );", "#ifndef LITE\n reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );\n#endif")
-  .replace(/(void RE_IndirectSpecular_Physical\([^)]*\) *\{)([\s\S]*?)\n\}/, "$1\n#ifndef LITE$2\n#endif\n}");
+  .replace("reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );", "#if ! defined( LITE ) && ! defined( MATTE )\n reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );\n#endif")
+  .replace(/(void RE_IndirectSpecular_Physical\([^)]*\) *\{)([\s\S]*?)\n\}/, "$1\n#if defined( LITE ) || defined( MATTE )\n reflectedLight.indirectDiffuse += material.diffuseColor * irradiance * RECIPROCAL_PI;\n#else$2\n#endif\n}");
+C.lights_fragment_maps = C.lights_fragment_maps.replace("#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )", "#if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular ) && ! defined( MATTE )");
+C.shadowmap_pars_fragment = C.shadowmap_pars_fragment.replace("#if defined( SHADOWMAP_TYPE_PCF )", `#if defined( FEW_TAPS )
+      vec2 st = shadowCoord.xy * shadowMapSize - 0.5, sf = fract( st ), sp = ( floor( st ) + 0.5 ) / shadowMapSize, sd = 1.0 / shadowMapSize;
+      shadow = mix(
+        mix( texture2DCompare( shadowMap, sp, shadowCoord.z ), texture2DCompare( shadowMap, sp + vec2( sd.x, 0.0 ), shadowCoord.z ), sf.x ),
+        mix( texture2DCompare( shadowMap, sp + vec2( 0.0, sd.y ), shadowCoord.z ), texture2DCompare( shadowMap, sp + sd, shadowCoord.z ), sf.x ), sf.y );
+    #elif defined( SHADOWMAP_TYPE_PCF )`);

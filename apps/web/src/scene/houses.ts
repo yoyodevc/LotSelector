@@ -9,6 +9,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { useStore } from "../store";
 import { centroid, distToEdges, lotFacing, pointInPoly } from "./geo";
 import { looksLikeGlass, registerWindow } from "./glow";
+import { mirrorSky } from "./glass";
 
 export interface HousePart { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] }
 /** Where a driveway or path meets the house: middle and front face in the house's own metres, and its width. */
@@ -104,7 +105,7 @@ function flatten(scene: THREE.Object3D): HousePart[] {
   }
   for (const { material, geometries } of byMaterial.values()) {
     for (const m of Array.isArray(material) ? material : [material]) {
-      if (looksLikeGlass(m) && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) registerWindow(m as THREE.MeshStandardMaterial);
+      if (looksLikeGlass(m) && (m as THREE.MeshStandardMaterial).isMeshStandardMaterial) { registerWindow(m as THREE.MeshStandardMaterial); mirrorSky(m as THREE.MeshStandardMaterial); }
     }
     let merged: THREE.BufferGeometry | null = null;
     if (geometries.length > 1 && !Array.isArray(material)) {

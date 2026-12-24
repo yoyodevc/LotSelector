@@ -31,7 +31,7 @@ export function Mountains({ field, center, uniforms, noise, detail }: { field: F
   useEffect(() => () => slices.forEach((g) => g.dispose()), [slices]);
   const material = useMemo(() => {
     const m = new THREE.MeshStandardMaterial({ roughness: 1 });
-    m.defines = { ...m.defines, RELIEF: 1 };
+    m.defines = { ...m.defines, RELIEF: 1, MATTE: 1 };
     m.onBeforeCompile = (s) => {
       withAtmosphere(s);
       Object.assign(s.uniforms, uniforms, { tTurf: { value: noise } });
