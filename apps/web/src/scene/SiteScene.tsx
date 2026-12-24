@@ -26,7 +26,7 @@ import { StreetLamps } from "./Lamps";
 import { centroid, makeBuiltMask, polyRadius } from "./geo";
 import { makeGround } from "./ground";
 import { DaylightRig, ShadowKeeper, daylightAt } from "./Daylight";
-import { firstGuess, makeGovernor, opening, rememberDetail, tierSettings, type Detail } from "./quality";
+import { firstGuess, firstSharp, makeGovernor, opening, rememberDetail, sharpFor, tierSettings, timeFrame, type Detail } from "./quality";
 import { PerfProbe, PROBE } from "./PerfProbe";
 import { setNight } from "./glow";
 import { OVERLAY } from "./overlay";
@@ -64,27 +64,41 @@ const PACE = { wait: null as number | null };
 /** How much smaller than normal the picture is drawn while it moves, when even the lowest tier is too slow. */
 const SCALES = [1, 0.82, 0.66, 0.55];
 
+/** The sharpness in use: measured, or the careful first guess. */
+const sharpNow = (detail: Detail) => useStore.getState().sharp || firstSharp(detail);
+
 /**
- * Keeps the map fluid: steps the quality tier down when frames are slow and up when there is clear headroom. When there
- * is no tier left it draws a smaller picture while things move, and one full, sharp one as soon as they stop.
+ * Keeps the map fluid. When frames come slowly it first times a real one, because the screen itself may be running at
+ * half speed to save power. A phone that is truly too slow gives up extra sharpness, then steps down a quality tier, and
+ * when there is no tier left draws a smaller picture while things move and one full, sharp one as soon as they stop.
  */
 function Governor({ detail }: { detail: Detail }) {
-  const { setDpr, invalidate } = useThree();
-  const step = useRef(0), sharp = useRef(true), rest = useRef<ReturnType<typeof setTimeout>>(), last = useRef(0);
-  const full = () => tierSettings(useStore.getState().tier, detail).dpr;
-  const tick = useMemo(() => makeGovernor((dir) => {
-    const s = useStore.getState(), next = Math.min(detail, Math.max(0, s.tier + dir)) as Tier;
-    if (next !== s.tier) return s.setTier(next);
-    if (dir > 0) return;
-    step.current = Math.min(SCALES.length - 1, step.current + 1);
-    // still slow with everything switched off: next time, build the small city from the start
-    if (step.current > 1 && detail > 0) rememberDetail(0);
-  }, () => PACE.wait != null), [detail]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { gl, setDpr, invalidate } = useThree();
+  const step = useRef(0), sharp = useRef(true), rest = useRef<ReturnType<typeof setTimeout>>(), last = useRef(0), timing = useRef<(() => void) | null>(null);
+  const full = () => tierSettings(useStore.getState().tier, detail, sharpNow(detail)).dpr;
+  const gov = useMemo(() => makeGovernor((dir) => {
+    const s = useStore.getState();
+    if (dir > 0) { if (s.tier < detail) s.setTier((s.tier + 1) as Tier); return; }
+    if (timing.current) return;
+    timing.current = timeFrame(gl, (ms) => {
+      timing.current = null;
+      const now = useStore.getState(), cap = sharpNow(detail), base = firstSharp(detail);
+      if (ms < 17) return gov.calm();
+      if (cap > base + 0.05) { gov.stepped(); useStore.setState({ sharp: Math.max(base, Math.min(cap * 0.85, sharpFor(cap, ms))) }); return; }
+      if (ms < 24) return gov.calm(); // thirty steady pictures a second
+      gov.stepped();
+      if (now.tier > 0) return now.setTier((now.tier - 1) as Tier);
+      step.current = Math.min(SCALES.length - 1, step.current + 1);
+      // still slow with everything switched off: next time, build the small city from the start
+      if (step.current > 1 && detail > 0) rememberDetail(0);
+    });
+  }, () => PACE.wait != null), [detail, gl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => timing.current?.(), []);
   useEffect(() => () => clearTimeout(rest.current), []);
   useFrame(() => {
     const now = performance.now(), gap = now - last.current;
     last.current = now;
-    tick(now - (PACE.wait ?? 0));
+    gov.tick(now - (PACE.wait ?? 0));
     if (!step.current) return;
     if (sharp.current && gap < 260) { sharp.current = false; setDpr(full() * SCALES[step.current]); }
     clearTimeout(rest.current);
@@ -141,29 +155,27 @@ function Life({ fps }: { fps: number }) {
 const REDUCED = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Tells the page when the site has actually been drawn, so the loading screen can lift. Behind that screen a phone
- * that has not been seen before draws two timed frames; if they crawl, the small city is built instead.
+ * Tells the page when the site has actually been drawn, so the loading screen can lift. Behind that screen the device
+ * draws a few timed frames: if they crawl, the small city is built instead; if they fly, the picture is made sharper.
  */
 function ReadySignal({ when, detail }: { when: boolean; detail: Detail }) {
-  const frames = useRef(0), t = useRef(0), best = useRef(1e9);
+  const frames = useRef(0), timing = useRef<(() => void) | null>(null), settled = useRef(TIER_FORCED);
   const { invalidate, gl } = useThree();
-  const trial = detail > 0 && !TIER_FORCED;
   useFrame(() => {
     const s = useStore.getState();
     if (!when || s.sceneReady) return;
     const n = ++frames.current;
-    if (trial && n > 2) {
-      const c = gl.getContext();
-      c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, new Uint8Array(4)); // waits until the last frame is really done
-      const now = performance.now();
-      if (n > 3) best.current = Math.min(best.current, now - t.current);
-      t.current = now;
-    }
-    if (n < (trial ? 6 : 3)) return invalidate();
-    if (trial && best.current > 120) { rememberDetail(0); s.setTier(0); s.setDetail(0); return; }
+    if (!settled.current && n === 2) timing.current = timeFrame(gl, (ms) => {
+      timing.current = null; settled.current = true; frames.current = 0;
+      if (detail > 0 && ms > 110) { rememberDetail(0); s.setTier(0); s.setDetail(0); return; }
+      if (detail < 2) useStore.setState({ sharp: Math.max(firstSharp(detail), sharpFor(firstSharp(detail), ms)) });
+      invalidate();
+    });
+    if (!settled.current || n < 3) return invalidate();
     s.setSceneReady(true);
     setTimeout(opening.done, 4000);
   });
+  useEffect(() => () => timing.current?.(), []);
   useEffect(() => { if (when) invalidate(); }, [when, invalidate]);
   useEffect(() => () => useStore.getState().setSceneReady(false), []);
   return null;
@@ -326,7 +338,7 @@ export function SiteScene(props: { project: Project; models: HM[]; onFail?: () =
 }
 
 function Stage({ project, models, onFail, detail }: { project: Project; models: HM[]; onFail?: () => void; detail: Detail }) {
-  const tier = useStore((s) => s.tier);
+  const tier = useStore((s) => s.tier), sharp = useStore((s) => s.sharp) || firstSharp(detail);
   const first = useMemo(() => { setShading(detail); opening.start(); return tier; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [relief, setRelief] = useState<Relief | null>();
   useEffect(() => { let on = true; loadRelief().then((r) => on && setRelief(() => r)); return () => { on = false; }; }, []);
@@ -337,7 +349,7 @@ function Stage({ project, models, onFail, detail }: { project: Project; models: 
     <Canvas
       frameloop="demand"
       shadows="soft"
-      dpr={tierSettings(tier, detail).dpr}
+      dpr={tierSettings(tier, detail, sharp).dpr}
       resize={{ scroll: false, debounce: 0 }}
       camera={{ fov: 42, near: 2, far: 14000 }}
       gl={{ antialias: first < 2 && (detail > 0 || (window.devicePixelRatio || 1) < 2), toneMapping: THREE.CustomToneMapping, toneMappingExposure: 1, powerPreference: "high-performance" }}

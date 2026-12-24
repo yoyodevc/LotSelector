@@ -168,6 +168,8 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     return { target: new THREE.Vector3(b[0], heightAt(b[0], b[1]) + 2, b[1]), pos: new THREE.Vector3(a[0], heightAt(a[0], a[1]) + 4, a[1]) };
   };
 
+  /** Keeps a sweeping camera well above the hills it crosses. */
+  const clear = (k = 1) => { cam.position.y = Math.max(cam.position.y, heightAt(cam.position.x, cam.position.z) + 6 + 34 * k); };
   /** An arc round the site from a point to a goal. */
   const sweep = (start: THREE.Vector3, g: Goal, dur: number) => {
     const from = new THREE.Spherical().setFromVector3(start.clone().sub(g.target)), to = new THREE.Spherical().setFromVector3(g.pos.clone().sub(g.target));
@@ -209,6 +211,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       sph.phi = 1.4;
       sph.theta = Math.atan2(-sun.x, -sun.z) + 0.35; // camera on the far side of the site from the sun, looking toward it
       cam.position.setFromSpherical(sph).add(g.target);
+      clear();
     } else cam.position.copy(g.pos);
     controls.current.target.copy(g.target);
     controls.current.update();
@@ -388,7 +391,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     if (showroom) { if (c.autoRotate) invalidate(); return; }
     const fl = flight.current;
     if (fl) {
-      fl.t += Math.min(dt, 1 / 20);
+      fl.t += THREE.MathUtils.clamp(dt, 0, 1 / 20);
       fl.path.at(fl.t, cam.position, lookAt.current);
       cam.lookAt(lookAt.current);
       if (fl.t >= fl.path.length) { flight.current = null; useStore.getState().setTour(false); }
@@ -398,7 +401,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     const it = intro.current;
     if (it) {
       // time runs with the frames, capped per frame, so a hitch (a shader compiling) pauses the move instead of skipping it
-      it.t0 = it.t0 < 0 ? 0 : it.t0 + Math.min(dt, 1 / 30);
+      it.t0 = it.t0 < 0 ? 0 : it.t0 + THREE.MathUtils.clamp(dt, 0, 1 / 30);
       const t = Math.min(1, it.t0 / it.dur);
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in and out
       const sph = new THREE.Spherical(
@@ -409,6 +412,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
       c.maxDistance = Math.max(maxDistance.current, sph.radius + 1);
       c.target.copy(it.target);
       cam.position.setFromSpherical(sph).add(it.target);
+      clear(1 - e);
       c.update();
       if (t >= 1) intro.current = null;
       invalidate();

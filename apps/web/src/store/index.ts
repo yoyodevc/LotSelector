@@ -68,6 +68,8 @@ interface State {
   tier: Tier;
   /** how much of the city is built: 0 weak phones, 1 phones, 2 computers. Changing it makes the scene again. */
   detail: Tier;
+  /** pixels drawn per CSS pixel at most, once measured on this device; 0 before */
+  sharp: number;
   /** download progress of each house model file, by URL */
   modelLoads: Record<string, ModelLoad>;
   /** the first frame of the site has been drawn */
@@ -123,6 +125,7 @@ export const useStore = create<State>((set) => ({
   tour: false,
   tier: 1,
   detail: 1,
+  sharp: 0,
   modelLoads: {},
   sceneReady: false,
   notice: "",
@@ -140,7 +143,7 @@ export const useStore = create<State>((set) => ({
   goHour: (hourGoal) => set({ hourGoal }),
   setTour: (tour) => set((s) => (s.tour === tour ? s : { tour })),
   setTier: (tier) => set({ tier }),
-  setDetail: (detail) => set({ detail }),
+  setDetail: (detail) => set({ detail, sharp: 0 }),
   setModelLoad: (url, l) => set((s) => ({ modelLoads: { ...s.modelLoads, [url]: l } })),
   setSceneReady: (sceneReady) => set({ sceneReady }),
   setNotice: (notice) => set({ notice }),

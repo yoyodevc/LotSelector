@@ -25,8 +25,8 @@ export function makeTour(
     [32, p(cu - r * 1.6, cv - 260, 128), p(cu + 80, cv - 60, 70)],
     [37, p(-f.hu - 110, f.hv + 60, 58), p(0, 0, 4)],
   ];
-  if (line.length > 3) stops.push([42, on(0.05, 13), on(0.4, 5)], [47, on(0.42, 9), on(0.8, 4)], [51, on(0.66, 24), p(0, 0, 6)]);
-  stops.push([stops[stops.length - 1][0] + 6, end.eye, end.look]);
+  if (line.length > 3) stops.push([43, on(0.05, 19), on(0.4, 5)], [48, on(0.42, 11), on(0.85, 4)], [52, on(0.6, 26), on(0.98, 3)]);
+  stops.push([stops[stops.length - 1][0] + 9, end.eye, end.look]);
   const keys: Stop[] = stops.map(([t, eye, look]) => ({ t, eye, look }));
   const length = keys[keys.length - 1].t;
   const m0 = new THREE.Vector3(), m1 = new THREE.Vector3();
