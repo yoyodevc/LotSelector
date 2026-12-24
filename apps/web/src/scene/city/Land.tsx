@@ -248,6 +248,10 @@ const LAND_COLOR = /* glsl */ `
       sand *= mix(0.55, 1.0, smoothstep(uSea + 0.1, uSea + 0.9, vLand.y));
       col = mix(col, sand, beach * (1.0 - smoothstep(-0.2, 0.2, 1.0 - max(d, 0.0)) * step(d, 1.0)));
     }
+    // low sun shines through the blades when you look toward it
+    vec2 ray = normalize(vFogVec.xz + 1e-4), sunward = normalize(atmSunDir.xz + 1e-4);
+    float through = max(dot(ray, sunward), 0.0) * atmMood.x * (1.0 - smoothstep(-0.5, 0.5, 4.0 - max(d, 0.0)));
+    landGlow += col * atmSunColor * vec3(0.95, 1.0, 0.55) * through * through * 0.55 * (1.0 - reliefK) * (1.0 - urban);
     // the city's glow on the ground after dark, so nothing sinks into black
     landGlow += col * uNight * (vec3(0.10, 0.12, 0.17) + vec3(0.42, 0.27, 0.13) * urban);
 

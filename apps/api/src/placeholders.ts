@@ -378,8 +378,8 @@ function portrait(kind: HouseKind, p: Palette, w: number, h: number): Buffer {
   const b = build(kind), mats = matsFor(p), S = 3, W = w * S, H = h * S;
   const tris: { t: Tri; n: V; c: V; m: MatName }[] = [];
   for (const m of Object.keys(b.tris) as MatName[]) for (const t of b.tris[m]) tris.push({ t, n: unit(cross(sub(t[1], t[0]), sub(t[2], t[0]))), c: mats[m].color, m });
-  const lawn = 60;
-  for (const t of [[[-lawn, 0, lawn], [lawn, 0, lawn], [lawn, 0, -lawn]], [[-lawn, 0, lawn], [lawn, 0, -lawn], [-lawn, 0, -lawn]]] as Tri[]) tris.push({ t, n: [0, 1, 0], c: hex("#86a35c"), m: "leaf" });
+  const lawn = 25; // stays in front of the camera; it fades into the sky before its edge
+  for (const t of [[[-lawn, 0, lawn], [lawn, 0, lawn], [lawn, 0, -lawn]], [[-lawn, 0, lawn], [lawn, 0, -lawn], [-lawn, 0, -lawn]]] as Tri[]) tris.push({ t, n: [0, 1, 0], c: hex("#5b7748"), m: "leaf" });
   const basis = (dir: V) => { const f = unit(dir), r = unit(cross(f, [0, 1, 0])); return { f, r, u: cross(r, f) }; };
   const dot = (a: V, q: V) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2];
   const raster = (pts: [number, number, number][], n: number, m: number, hit: (k: number, z: number, i: number, j: number) => void) => {
@@ -404,7 +404,8 @@ function portrait(kind: HouseKind, p: Palette, w: number, h: number): Buffer {
   const out = new Float32Array(w * h * 3), tone = (c: number) => { const v = c * 1.02; return Math.pow(Math.min(1, (v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)), 1 / 2.2); };
   for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
     const k = j * W + i, id = owner[k], o = (Math.floor(j / S) * w + Math.floor(i / S)) * 3, sky = Math.min(1, j / (H * 0.62));
-    let rgb: V = [0.50 + 0.36 * sky, 0.66 + 0.23 * sky, 0.84 + 0.09 * sky];
+    const air: V = [0.50 + 0.36 * sky, 0.66 + 0.23 * sky, 0.84 + 0.09 * sky];
+    let rgb = air;
     if (id >= 0) {
       const { n: n0, c, m } = tris[id], pk = -depth[k], z = eye / pk - eye, q = (eye + z) / (eye * 0.78 * zoom);
       const pos = add(add(add(mid, C.r, (i + 0.5 - W / 2) * q), C.u, (H * 0.56 - j - 0.5) * q), C.f, z);
@@ -414,9 +415,9 @@ function portrait(kind: HouseKind, p: Palette, w: number, h: number): Buffer {
       const direct = Math.max(0, dot(n, sun)) * lit * 1.62, up = 0.5 + 0.5 * n[1], low = m === "leaf" ? 1 : 0.72 + 0.28 * Math.min(1, pos[1] / 1.5);
       rgb = [0, 1, 2].map((e) => c[e] * (direct * [1, 0.93, 0.80][e] + ([0.40, 0.50, 0.66][e] * up + [0.20, 0.20, 0.13][e] * (1 - up)) * low * 0.62)) as V;
       if (m === "glass") { const g = 0.08 + 0.24 * Math.max(0, n[2]) + 0.10 * Math.sin(pos[1] * 1.9 + pos[0] * 0.8); rgb = [rgb[0] + g * 0.55, rgb[1] + g * 0.70, rgb[2] + g * 0.82]; }
-      const far = Math.min(1, Math.max(0, (Math.hypot(pos[0], pos[2]) - 11) / 34));
-      if (pos[1] < 0.01) rgb = rgb.map((v, e) => (v * (0.94 + 0.1 * Math.sin(pos[0] * 3.1) * Math.sin(pos[2] * 2.7))) * (1 - far) + [0.86, 0.89, 0.93][e] * far) as V;
-      rgb = rgb.map((v) => tone(v)) as V;
+      const ground = pos[1] < 0.01, far = ground ? Math.min(1, Math.max(0, (Math.hypot(pos[0], pos[2]) - 10) / 12)) : 0, fade = far * far * (3 - 2 * far);
+      if (ground) rgb = rgb.map((v) => v * (0.97 + 0.03 * Math.sin(pos[0] * 1.3 + 2 * Math.sin(pos[2] * 0.7)) + 0.02 * Math.sin(pos[2] * 2.9 + pos[0]))) as V;
+      rgb = rgb.map((v, e) => tone(v) * (1 - fade) + air[e] * fade) as V;
     }
     for (let e = 0; e < 3; e++) out[o + e] += rgb[e] / (S * S);
   }

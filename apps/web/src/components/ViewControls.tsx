@@ -68,6 +68,7 @@ export function ViewControls() {
             </div>
             <p className="muted timefacts">Chosen for this device and lowered by itself if the map runs slowly. Low is best for older phones.</p>
           </div>
+          <p className="muted timefacts sources">The city, bay and hills around the lots are an illustration, not the real surroundings. Mountains: contains modified Copernicus Sentinel data 2023; Copernicus DEM © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA, all rights reserved.</p>
         </div>
       )}
     </div>
@@ -131,7 +132,7 @@ export function TourVeil() {
   if (!tour) return null;
   return (
     <div className="tourveil" onClick={() => stop(false)} onWheel={() => stop(false)}>
-      <button ref={ref} className="overlay"><Icon name="x" />Stop the tour</button>
+      <button ref={ref}><Icon name="x" />Stop the tour</button>
     </div>
   );
 }

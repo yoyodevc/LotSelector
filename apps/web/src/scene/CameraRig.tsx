@@ -391,7 +391,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     if (showroom) { if (c.autoRotate) invalidate(); return; }
     const fl = flight.current;
     if (fl) {
-      fl.t += THREE.MathUtils.clamp(dt, 0, 1 / 20);
+      fl.t += THREE.MathUtils.clamp(dt, 0, 1 / 8);
       fl.path.at(fl.t, cam.position, lookAt.current);
       cam.lookAt(lookAt.current);
       if (fl.t >= fl.path.length) { flight.current = null; useStore.getState().setTour(false); }
@@ -401,7 +401,7 @@ export function CameraRig({ focus, overview, bounds, lots, roads, heightAt, show
     const it = intro.current;
     if (it) {
       // time runs with the frames, capped per frame, so a hitch (a shader compiling) pauses the move instead of skipping it
-      it.t0 = it.t0 < 0 ? 0 : it.t0 + THREE.MathUtils.clamp(dt, 0, 1 / 30);
+      it.t0 = it.t0 < 0 ? 0 : it.t0 + THREE.MathUtils.clamp(dt, 0, 1 / 8);
       const t = Math.min(1, it.t0 / it.dur);
       const e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; // ease in and out
       const sph = new THREE.Spherical(
